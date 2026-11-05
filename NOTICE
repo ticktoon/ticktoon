@@ -1,0 +1,15 @@
+Ticktoon
+Copyright 2026 Ticktoon contributors
+
+Licensed under the Apache License, Version 2.0.
+
+Ticktoon includes local WebAV source under libs/webav and builds it into dist/webav.js. The av-cliper, av-canvas, and internal-utils code remains third-party WebAV code; it is not relicensed as Ticktoon-owned source. The upstream snapshot and required release attribution are recorded in THIRD_PARTY_REVIEW.md.
+
+Low-level browser dependencies are exact-pinned Ticktoon build dependencies:
+- @webav/mp4box.js 0.5.7 (BSD-3-Clause)
+- opfs-tools 0.7.4 (MIT)
+- wave-resampler 1.0.0 (MIT)
+
+Three.js 0.180.0 (MIT) is also a Ticktoon build dependency. Browser modules and license notices for these packages are copied into dist beside the generated browser bundles.
+
+The sibling ticktoon-skill assets, fonts, music, stock media and legacy migrated material require a separate license and attribution review before public release. This NOTICE does not assert that third-party source or assets are covered by Ticktoon's Apache-2.0 license.

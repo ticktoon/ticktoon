@@ -1,0 +1,51 @@
+{
+  "name": "ticktoon",
+  "version": "0.1.0-alpha.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Deterministic frame engine for LLM-authored video",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./io": {
+      "types": "./dist/io/index.d.ts",
+      "import": "./dist/io/index.js"
+    },
+    "./clip/*": {
+      "types": "./dist/clip/*.d.ts",
+      "import": "./dist/clip/*.js"
+    },
+    "./compositor/*": {
+      "types": "./dist/compositor/*.d.ts",
+      "import": "./dist/compositor/*.js"
+    },
+    "./runtime/*": {
+      "types": "./dist/runtime/*.d.ts",
+      "import": "./dist/runtime/*.js"
+    }
+  },
+  "files": [
+    "dist",
+    "spec",
+    "preview"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/build-browser.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.preview.json"
+  },
+  "devDependencies": {
+    "@webav/mp4box.js": "0.5.7",
+    "esbuild": "^0.28.2",
+    "mp4-muxer": "5.2.2",
+    "opfs-tools": "0.7.4",
+    "three": "^0.180.0",
+    "typescript": "^5.9.3",
+    "wave-resampler": "1.0.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

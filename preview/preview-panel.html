@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Ticktoon Preview Panel</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; background: #0c0e12; color: #e7eaf0; font: 12px/1.4 system-ui, sans-serif; overflow: hidden; }
+  body { display: flex; flex-direction: column; }
+  #stage { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+  #cv { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
+  #overlay { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(10 12 16 / 82%); padding: 24px; text-align: center; white-space: pre-wrap; }
+  #selection { position: absolute; display: none; border: 2px solid #ffcc66; background: rgb(255 204 102 / 14%); pointer-events: none; }
+  #stage.selecting #cv { cursor: crosshair; }
+  #overlay.hidden { display: none; }
+  #overlay.error { color: #ff9d9d; }
+  #controls { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #191d24; }
+  button { border: 1px solid #39404e; border-radius: 4px; background: #252b35; color: inherit; padding: 4px 9px; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  #seek { flex: 1; min-width: 40px; }
+  #time { min-width: 92px; text-align: right; font-variant-numeric: tabular-nums; }
+  #debug { flex: none; padding: 3px 10px; color: #778196; background: #14171d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv"></canvas><div id="selection"></div><div id="overlay">等待 composition…</div></div>
+<div id="controls">
+  <button id="play" disabled>▶</button>
+  <button id="prev" disabled>−1 帧</button>
+  <button id="next" disabled>+1 帧</button>
+  <button id="region" disabled>圈选改写</button>
+  <input id="seek" type="range" min="0" max="1" step="0.001" value="0" disabled>
+  <span id="time">00:00.0 / 00:00.0</span>
+</div>
+<div id="debug">只读预览 · 尚未加载</div>
+<script type="module" src="/preview-panel.js"></script>
+</body>
+</html>
