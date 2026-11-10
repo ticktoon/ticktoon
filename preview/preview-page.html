@@ -1,41 +1,86 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="icon" href="data:,">
-<title>Ticktoon 只读审片器</title>
-<style>
-  * { box-sizing: border-box; }
-  body { margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; background: #11141a; color: #dce1ea; font: 13px/1.5 system-ui, sans-serif; }
-  #top { flex: none; display: flex; gap: 12px; align-items: center; padding: 7px 12px; background: #1b2029; border-bottom: 1px solid #2a303c; }
-  #top strong { font-size: 14px; }
-  #status { color: #8590a4; }
-  #error { color: #ff9d9d; }
-  #stage { flex: 1; min-width: 0; min-height: 0; overflow: hidden; padding: 10px; display: grid; place-items: center; }
-  #panel { border: 0; border-radius: 6px; background: #090b0f; width: 100%; height: 100%; min-width: 0; min-height: 0; aspect-ratio: 16 / 9; }
-  #bottom { flex: none; height: 38vh; min-height: 180px; display: flex; border-top: 1px solid #2a303c; }
-  #lanes { position: relative; flex: 1; overflow: auto; padding: 10px 12px; }
-  .lane { display: flex; align-items: center; height: 36px; }
-  .label { flex: none; width: 72px; padding-right: 8px; text-align: right; color: #8994a8; }
-  .rail { position: relative; flex: 1; height: 27px; border-radius: 4px; background: #1d222b; }
-  .clip { position: absolute; top: 2px; bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid transparent; border-radius: 3px; padding: 2px 6px; color: #fff; cursor: pointer; font-size: 11px; }
-  .clip.code { background: #9a5739; } .clip.audio { background: #80663d; }
-  .clip.subtitle { background: #6d548c; } .clip.video { background: #3e7358; }
-  .clip.selected { border-color: #fff; }
-  .cue { position: absolute; bottom: 0; width: 2px; height: 6px; background: #ffe08a; pointer-events: none; }
-  #playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #ff5b62; pointer-events: none; display: none; }
-  #context { flex: none; width: min(38vw, 520px); overflow: auto; margin: 0; padding: 12px; border-left: 1px solid #2a303c; background: #171b22; color: #aab5c8; white-space: pre-wrap; word-break: break-word; }
-  #context textarea { width: 100%; min-height: 72px; resize: vertical; background: #10141a; color: #e4e9f2; border: 1px solid #3a4352; border-radius: 4px; padding: 8px; white-space: pre-wrap; }
-  #context button, #context a { display: inline-block; margin: 6px 8px 6px 0; padding: 5px 9px; border: 1px solid #465064; border-radius: 4px; background: #252c38; color: #e4e9f2; text-decoration: none; cursor: pointer; }
-  #context img { display: block; max-width: 100%; max-height: 180px; margin: 8px 0; object-fit: contain; }
-  #context pre { white-space: pre-wrap; word-break: break-word; }
-</style>
-</head>
-<body>
-<div id="top"><strong>Ticktoon 只读审片器</strong><span id="status">点击轨道定位；外部修改 composition 后自动刷新</span><span id="error"></span></div>
-<div id="stage"><iframe id="panel" title="Ticktoon preview"></iframe></div>
-<div id="bottom"><div id="lanes"></div><div id="context">选择片段查看当前协议与代码。预览不会写回引擎或 composition。</div></div>
-<script type="module" src="/preview-page.js"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Ticktoon 审片器</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        background: #11141a;
+        color: #dce1ea;
+        font:
+          13px/1.5 system-ui,
+          sans-serif;
+      }
+      #top {
+        flex: none;
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        padding: 7px 12px;
+        background: #1b2029;
+        border-bottom: 1px solid #2a303c;
+      }
+      #top strong {
+        font-size: 14px;
+      }
+      #status {
+        color: #8590a4;
+      }
+      #error {
+        color: #ff9d9d;
+      }
+      #stage {
+        flex: 1;
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+        padding: 10px;
+        display: grid;
+        place-items: center;
+      }
+      #panel {
+        border: 0;
+        border-radius: 6px;
+        background: #090b0f;
+        width: 100%;
+        height: 100%;
+        min-width: 0;
+        min-height: 0;
+        aspect-ratio: 16 / 9;
+      }
+      /* 宿主扩展槽：由宿主（如 skill 批注层）往里挂 UI。 */
+      #bottom {
+        flex: none;
+        display: flex;
+        flex-direction: column;
+        max-height: 46vh;
+        min-height: 0;
+        overflow: hidden;
+        margin-bottom: 10px;
+      }
+      #bottom:empty {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="top">
+      <strong>Ticktoon 审片器</strong
+      ><span id="status">外部修改 composition 后自动刷新</span
+      ><span id="error"></span>
+    </div>
+    <div id="stage"><iframe id="panel" title="Ticktoon preview"></iframe></div>
+    <div id="bottom"></div>
+    <script type="module" src="/preview-page.js"></script>
+  </body>
 </html>

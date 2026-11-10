@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ticktoon demo · Preview &amp; Export</title>
+<link rel="icon" href="data:," />
+<style>
+  :root {
+    --paper: #ffffff;
+    --ink: #263238;
+    --bg: #ffffff;
+    --panel: #ffffff;
+    --line: #d7dce1;
+    --text: #263238;
+    --dim: #6b7280;
+    --accent: #e0c896;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  main { max-width: 980px; margin: 0 auto; padding: 48px 24px 72px; }
+  h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: .01em; }
+  .lede { margin: 0 0 28px; color: var(--dim); }
+  .lede code { color: var(--accent); font: inherit; }
+  #mount { position: relative; background: var(--bg); }
+  #mount canvas { display: block; width: 100%; height: auto; }
+  .controls { display: flex; align-items: center; gap: 12px; margin: 18px 0 0; flex-wrap: wrap; }
+  button {
+    appearance: none; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+    padding: 8px 14px; border-radius: 8px; font: inherit; cursor: pointer; transition: border-color .15s, color .15s;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #1b1510; font-weight: 600; }
+  button.primary:hover:not(:disabled) { color: #1b1510; filter: brightness(1.06); }
+  input[type="range"] { flex: 1 1 240px; accent-color: var(--accent); }
+  .readout { color: var(--dim); font-variant-numeric: tabular-nums; min-width: 220px; }
+  #export {
+    min-width: 148px;
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+    background: linear-gradient(to right, rgba(224,200,150,.28) 0 var(--export-progress, 0%), var(--panel) var(--export-progress, 0%) 100%);
+  }
+  #export:disabled { opacity: 1; cursor: progress; }
+  #export[data-state="success"] { border-color: #27c9a5; color: #27c9a5; }
+  #export[data-state="error"] { border-color: #f43f72; color: #f43f72; }
+  .error { margin-top: 20px; padding: 14px 16px; border: 1px solid #6d2f2a; border-radius: 10px; background: #2a1815; color: #f0b8ae; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ticktoon</h1>
+  <p class="lede">Video engine for AI authors</p>
+
+  <div id="mount"></div>
+
+  <div class="controls">
+    <button id="play" class="primary">Pause</button>
+    <button id="prev" title="Previous frame">‹ Frame</button>
+    <button id="next" title="Next frame">Frame ›</button>
+    <input id="scrub" type="range" min="0" value="0" />
+    <span class="readout" id="readout"></span>
+    <button id="export">Export MP4</button>
+  </div>
+</main>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

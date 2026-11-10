@@ -1,10 +1,26 @@
 {
   "name": "ticktoon",
-  "version": "0.1.0-alpha.0",
-  "private": true,
+  "version": "1.0.0",
   "license": "Apache-2.0",
   "type": "module",
   "description": "Deterministic frame engine for LLM-authored video",
+  "keywords": [
+    "video",
+    "canvas",
+    "webcodecs",
+    "rendering",
+    "mp4",
+    "deterministic",
+    "ai"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ticktoon/ticktoon.git"
+  },
+  "homepage": "https://github.com/ticktoon/ticktoon#readme",
+  "bugs": {
+    "url": "https://github.com/ticktoon/ticktoon/issues"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -29,21 +45,21 @@
   },
   "files": [
     "dist",
-    "spec",
+    "docs",
     "preview"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && node scripts/build-browser.mjs",
+    "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.json && node scripts/build-browser.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.preview.json"
   },
+  "dependencies": {
+    "@mediabunny/aac-encoder": "1.65.2",
+    "mediabunny": "1.65.2"
+  },
   "devDependencies": {
-    "@webav/mp4box.js": "0.5.7",
     "esbuild": "^0.28.2",
-    "mp4-muxer": "5.2.2",
-    "opfs-tools": "0.7.4",
-    "three": "^0.180.0",
     "typescript": "^5.9.3",
-    "wave-resampler": "1.0.0"
+    "three": "^0.180.0"
   },
   "engines": {
     "node": ">=20"

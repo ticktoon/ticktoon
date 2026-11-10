@@ -1,8 +1,8 @@
-import type { AudioClipData, RuntimeComposition } from '../protocol.js';
+import type { RuntimeAudioEvent, RuntimeComposition } from '../protocol.js';
 import { asTicktoonError } from '../runtime/errors.js';
+import { audioGain } from './media/audio-gain.js';
 
 interface AudioEntry {
-  data: AudioClipData;
   element: HTMLAudioElement;
   objectUrl: string;
   lastSeekAt: number;
@@ -12,25 +12,26 @@ const SEEK_THRESHOLD = 0.5;
 const RATE_THRESHOLD = 0.12;
 const SEEK_COOLDOWN_MS = 600;
 
-/** Browser-only preview audio. Wall-clock drift correction never enters deterministic frame rendering. */
+/**
+ * Browser-only preview audio. One element per source file, driven by whichever
+ * event currently covers the playhead. Wall-clock drift correction never enters
+ * deterministic frame rendering.
+ */
 export class PreviewAudioMixer {
   readonly ready: Promise<void>;
 
-  private readonly entries: AudioEntry[] = [];
+  private readonly events: readonly RuntimeAudioEvent[];
+  private readonly entries = new Map<string, AudioEntry>();
   private disposed = false;
 
   constructor(composition: RuntimeComposition) {
-    for (const track of composition.tracks) {
-      if (track.kind !== 'audio') continue;
-      for (const data of track.clips) {
-        const element = document.createElement('audio');
-        element.preload = 'auto';
-        element.volume = data.volume;
-        element.loop = data.role === 'bgm';
-        element.style.display = 'none';
-        document.body.appendChild(element);
-        this.entries.push({ data, element, objectUrl: '', lastSeekAt: -Infinity });
-      }
+    this.events = composition.audio;
+    for (const src of new Set(this.events.map((event) => event.src))) {
+      const element = document.createElement('audio');
+      element.preload = 'auto';
+      element.style.display = 'none';
+      document.body.appendChild(element);
+      this.entries.set(src, { element, objectUrl: '', lastSeekAt: -Infinity });
     }
     this.ready = this.load().catch((error) => {
       this.dispose();
@@ -41,16 +42,20 @@ export class PreviewAudioMixer {
   sync(time: number, playing: boolean, forceSeek = false): void {
     if (this.disposed) return;
     const now = performance.now();
-    for (const entry of this.entries) {
-      const { data, element } = entry;
-      const inRange = time >= data.start && time < data.start + data.duration;
-      if (!inRange) {
+    for (const [src, entry] of this.entries) {
+      const active = this.eventAt(src, time);
+      const { element } = entry;
+      if (!active) {
         if (!element.paused) element.pause();
         element.playbackRate = 1;
         continue;
       }
 
-      const desired = (data.sourceStart ?? 0) + time - data.start;
+      const local = time - active.at;
+      // Same envelope as the export path so preview never hides a bad fade.
+      element.volume = audioGain(active, local);
+      element.loop = active.role === 'bgm';
+      const desired = active.sourceStart + local;
       const drift = element.currentTime - desired;
       if (forceSeek) entry.lastSeekAt = -Infinity;
       if ((forceSeek || Math.abs(drift) > SEEK_THRESHOLD) && element.readyState >= 1 && !element.seeking) {
@@ -74,20 +79,29 @@ export class PreviewAudioMixer {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    for (const entry of this.entries) {
+    for (const entry of this.entries.values()) {
       entry.element.pause();
       entry.element.removeAttribute('src');
       entry.element.load();
       if (entry.objectUrl) URL.revokeObjectURL(entry.objectUrl);
       entry.element.remove();
     }
-    this.entries.length = 0;
+    this.entries.clear();
+  }
+
+  /** Events may overlap; the first match wins so one file plays at most once. */
+  private eventAt(src: string, time: number): RuntimeAudioEvent | null {
+    for (const event of this.events) {
+      if (event.src !== src) continue;
+      if (time >= event.at && time < event.at + event.duration) return event;
+    }
+    return null;
   }
 
   private async load(): Promise<void> {
-    await Promise.all(this.entries.map(async (entry) => {
+    await Promise.all([...this.entries].map(async ([src, entry]) => {
       try {
-        const response = await fetch(entry.data.src);
+        const response = await fetch(src);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const blob = await response.blob();
         if (this.disposed) throw new Error('Audio mixer was disposed during preload');
@@ -96,10 +110,7 @@ export class PreviewAudioMixer {
         await waitForMedia(entry.element, () => this.disposed);
         if (this.disposed) throw new Error('Audio mixer was disposed during media initialization');
       } catch (error) {
-        throw asTicktoonError(error, 'Audio preview preload failed', {
-          clipId: entry.data.id,
-          resourceId: entry.data.src,
-        });
+        throw asTicktoonError(error, 'Audio preview preload failed', { resourceId: src });
       }
     }));
   }

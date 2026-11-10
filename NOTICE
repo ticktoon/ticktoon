@@ -3,13 +3,14 @@ Copyright 2026 Ticktoon contributors
 
 Licensed under the Apache License, Version 2.0.
 
-Ticktoon includes local WebAV source under libs/webav and builds it into dist/webav.js. The av-cliper, av-canvas, and internal-utils code remains third-party WebAV code; it is not relicensed as Ticktoon-owned source. The upstream snapshot and required release attribution are recorded in THIRD_PARTY_REVIEW.md.
+Ticktoon contains locally maintained media decoding, audio mixing, encoding, and export source under src/io/media, distributed under the Apache License, Version 2.0 together with the rest of the source tree.
 
-Low-level browser dependencies are exact-pinned Ticktoon build dependencies:
-- @webav/mp4box.js 0.5.7 (BSD-3-Clause)
-- opfs-tools 0.7.4 (MIT)
-- wave-resampler 1.0.0 (MIT)
+Low-level browser dependencies:
+- Mediabunny 1.65.2 (MPL-2.0)
+- @mediabunny/aac-encoder 1.65.2 (MPL-2.0), lazy-loaded only when native AAC encoding is unavailable
+- FFmpeg/libavcodec WASM inside the AAC encoder extension (LGPL-2.1-or-later); no external FFmpeg executable is required
+- Three.js 0.180.0 (MIT)
 
-Three.js 0.180.0 (MIT) is also a Ticktoon build dependency. Browser modules and license notices for these packages are copied into dist beside the generated browser bundles.
+Third-party dependency inventory and upstream license locations are maintained in THIRD_PARTY_LICENSES.md. npm packages retain their original license files. Normal development builds do not copy individual dependency licenses into dist.
 
-The sibling ticktoon-skill assets, fonts, music, stock media and legacy migrated material require a separate license and attribution review before public release. This NOTICE does not assert that third-party source or assets are covered by Ticktoon's Apache-2.0 license.
+The sibling ticktoon-skill assets, fonts, music, stock media and migrated material require a separate license and attribution review before public release. This NOTICE does not assert that third-party source or assets are covered by Ticktoon's Apache-2.0 license.

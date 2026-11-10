@@ -1,8 +1,9 @@
 import { CanvasCompositor } from '../src/compositor/canvas-compositor.js';
 import { PreviewAudioMixer } from '../src/io/audio-preview.js';
 import { PreviewVideoMixer } from '../src/io/video-preview.js';
-import type { RuntimeComposition } from '../src/protocol.js';
-import type { ThreeModule } from '../src/clip/three-clip.js';
+import type { Composition, RuntimeComposition } from '../src/protocol.js';
+import { validateComposition } from '../src/runtime/validate.js';
+import type { ThreeModule } from '../src/clip/three-layer.js';
 import { loadThree } from './three-loader.js';
 
 const PAGE_TAG = 'ticktoon-preview-page';
@@ -18,9 +19,15 @@ const seekInput = byId<HTMLInputElement>('seek');
 const timeLabel = byId<HTMLSpanElement>('time');
 const debug = byId<HTMLDivElement>('debug');
 const controls = byId<HTMLDivElement>('controls');
+/**
+ * Preview draws 1:1 — the surface is exactly what the screen shows, so scrubbing
+ * stays cheap and what you inspect is what the scene drew. Export supersamples
+ * instead (up to 2×, capped at 4K pixel area). The spec requires a preview that
+ * renders below export quality to say so, so the label below is not decoration.
+ */
+const PREVIEW_RENDER_SCALE = 1;
+const PREVIEW_QUALITY_LABEL = `预览 · ${PREVIEW_RENDER_SCALE}× 画布`;
 const stage = byId<HTMLDivElement>('stage');
-const selection = byId<HTMLDivElement>('selection');
-const regionButton = byId<HTMLButtonElement>('region');
 
 let loadGeneration = 0;
 let compositor: CanvasCompositor | null = null;
@@ -31,76 +38,61 @@ let currentTime = 0;
 let playing = false;
 let raf = 0;
 let playAnchor = 0;
-let selecting = false;
-let dragStart: { x: number; y: number } | null = null;
 let drawMs = 0;
 
-interface Point { x: number; y: number }
-
-function setSelecting(value: boolean): void {
-  selecting = value;
-  dragStart = null;
-  stage.classList.toggle('selecting', value);
-  regionButton.textContent = value ? '取消圈选' : '圈选改写';
-  selection.style.display = 'none';
+function clampTime(time: number, duration: number): number {
+  return Math.min(duration, Math.max(0, Number.isFinite(time) ? time : 0));
 }
 
-function contentBounds(): DOMRect {
-  const bounds = canvas.getBoundingClientRect();
-  if (!composition || !bounds.width || !bounds.height) return bounds;
-  const scale = Math.min(bounds.width / composition.width, bounds.height / composition.height);
-  const width = composition.width * scale;
-  const height = composition.height * scale;
-  return new DOMRect(bounds.left + (bounds.width - width) / 2, bounds.top + (bounds.height - height) / 2, width, height);
+function clipsAt(time: number): Array<{
+  id: string;
+  kind: 'scene' | 'audio';
+  start: number;
+  duration: number;
+  rect: { x: number; y: number; width: number; height: number } | null;
+}> {
+  if (!composition) throw new Error('No composition is loaded');
+  const t = clampTime(time, composition.duration);
+  const full = { x: 0, y: 0, width: composition.width, height: composition.height };
+  const clips: Array<{
+    id: string;
+    kind: 'scene' | 'audio';
+    start: number;
+    duration: number;
+    rect: { x: number; y: number; width: number; height: number } | null;
+  }> = [];
+  for (const scene of composition.scenes) {
+    const end = scene.start + scene.duration;
+    const isFinalFrame = t === composition.duration && end === t;
+    if (t < scene.start || (t >= end && !isFinalFrame)) continue;
+    clips.push({ id: scene.id, kind: 'scene', start: scene.start, duration: scene.duration, rect: full });
+  }
+  for (const event of composition.audio) {
+    if (t < event.at || t >= event.at + event.duration) continue;
+    clips.push({ id: event.id, kind: 'audio', start: event.at, duration: event.duration, rect: null });
+  }
+  return clips;
 }
 
-function eventPoint(event: Pick<PointerEvent, 'clientX' | 'clientY'>): Point | null {
-  if (!composition) return null;
-  const bounds = contentBounds();
-  if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) return null;
-  return {
-    x: (event.clientX - bounds.left) / bounds.width * composition.width,
-    y: (event.clientY - bounds.top) / bounds.height * composition.height,
-  };
-}
-
-function showSelection(start: Point, end: Point): void {
-  if (!composition) return;
-  const bounds = contentBounds();
-  const stageBounds = stage.getBoundingClientRect();
-  const x = Math.min(start.x, end.x) / composition.width * bounds.width + bounds.left - stageBounds.left;
-  const y = Math.min(start.y, end.y) / composition.height * bounds.height + bounds.top - stageBounds.top;
-  selection.style.left = `${x}px`;
-  selection.style.top = `${y}px`;
-  selection.style.width = `${Math.abs(end.x - start.x) / composition.width * bounds.width}px`;
-  selection.style.height = `${Math.abs(end.y - start.y) / composition.height * bounds.height}px`;
-  selection.style.display = 'block';
-}
-
-function finishRegion(start: Point, end: Point): void {
-  if (!composition || !compositor) return;
-  const x = Math.min(start.x, end.x);
-  const y = Math.min(start.y, end.y);
-  const width = Math.abs(end.x - start.x);
-  const height = Math.abs(end.y - start.y);
-  if (width < 4 || height < 4) return;
-  const info = compositor.inspect(currentTime);
-  const visual = composition.tracks.find((track) => track.kind === 'visual');
-  const clip = visual?.clips.find((item) => item.id === info.clipId);
-  const request = {
-    t: currentTime,
-    region: { x, y, width, height },
-    desc: '',
-  };
-  const generation = loadGeneration;
-  canvas.toBlob((screenshot) => {
-    if (!screenshot || generation !== loadGeneration) return;
-    post('change-request', {
-      request,
-      screenshot,
-      clip: clip ? { id: clip.id, start: clip.start, duration: clip.duration, cues: clip.cues, code: clip.code } : null,
-    });
-  }, 'image/png');
+async function captureFrame(time: number): Promise<{ time: number; width: number; height: number; image: Blob }> {
+  const activeCompositor = compositor;
+  const activeComposition = composition;
+  if (!activeCompositor || !activeComposition) throw new Error('No composition is loaded');
+  pause();
+  const t = clampTime(time, activeComposition.duration);
+  if (t !== currentTime) await seek(t);
+  await video?.settle(t);
+  if (compositor !== activeCompositor || composition !== activeComposition) {
+    throw new Error('Composition changed while capturing the frame');
+  }
+  renderFrame();
+  const image = await new Promise<Blob>((resolve, reject) => {
+    activeCompositor.canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('Unable to capture the composition frame'));
+    }, 'image/png');
+  });
+  return { time: t, width: activeComposition.width, height: activeComposition.height, image };
 }
 
 const post = (type: string, payload: Record<string, unknown> = {}) => {
@@ -131,20 +123,37 @@ function updateUi(): void {
   timeLabel.textContent = `${formatTime(currentTime)} / ${formatTime(composition.duration)}`;
   if (compositor) {
     const info = compositor.inspect(currentTime);
-    debug.textContent = `只读 · clip ${info.clipIndex} (${info.clipId}) · api.t ${info.clipTime.toFixed(3)} / api.d ${info.clipDuration.toFixed(3)} · draw ${drawMs.toFixed(1)}ms`;
+    debug.textContent = `${PREVIEW_QUALITY_LABEL} · scene ${info.sceneIndex} (${info.sceneId}) · api.t ${info.sceneTime.toFixed(3)} / api.d ${info.sceneDuration.toFixed(3)} · draw ${drawMs.toFixed(1)}ms`;
   }
   post('time', { time: currentTime, duration: composition.duration });
 }
 
-function renderFrame(): void {
+/** Loads the scene under the playhead in the background; playback resumes drawing when it lands. */
+function ensurePrepared(): void {
+  if (!compositor) return;
+  void compositor.prepare(currentTime, { prefetch: true }).then(() => {
+    if (playing) renderFrame();
+  }).catch((error) => {
+    showOverlay(error instanceof Error ? error.message : String(error), true);
+  });
+}
+
+/**
+ * `allowLoad` is false while scrubbing: dragging across the timeline must not
+ * arm a load for every scene it passes. The last drawable frame stays on screen.
+ */
+function renderFrame(allowLoad = true): void {
   if (!compositor || !composition) return;
+  video?.sync(currentTime, playing);
+  if (!compositor.isPrepared(currentTime)) {
+    if (allowLoad) ensurePrepared();
+    return;
+  }
   const started = performance.now();
   const frame = compositor.tick(currentTime);
   drawMs = performance.now() - started;
   visible.setTransform(1, 0, 0, 1, 0, 0);
   visible.clearRect(0, 0, canvas.width, canvas.height);
-  video?.sync(currentTime, playing);
-  video?.draw(visible, currentTime, canvas.width, canvas.height);
   visible.drawImage(frame, 0, 0, canvas.width, canvas.height);
   updateUi();
 }
@@ -158,7 +167,7 @@ function pause(): void {
 
 function play(): void {
   if (!compositor || !composition || playing) return;
-  if (currentTime >= composition.duration) seek(0);
+  if (currentTime >= composition.duration) void seek(0);
   setPlaying(true);
   playAnchor = performance.now() - currentTime * 1000;
   audio?.sync(currentTime, true, true);
@@ -173,10 +182,24 @@ function play(): void {
   raf = requestAnimationFrame(frame);
 }
 
-function seek(time: number): void {
+/** Scrubbing: redraw only when the target scene is already resident. */
+function scrub(time: number): void {
+  if (!compositor || !composition) return;
+  currentTime = Math.min(composition.duration, Math.max(0, time));
+  renderFrame(false);
+}
+
+/** Commit a seek (click, release, step): wait for the scene, then draw it. */
+async function seek(time: number): Promise<void> {
   if (!compositor || !composition) return;
   currentTime = Math.min(composition.duration, Math.max(0, time));
   video?.sync(currentTime, playing, true);
+  try {
+    await compositor.prepare(currentTime);
+  } catch (error) {
+    showOverlay(error instanceof Error ? error.message : String(error), true);
+    return;
+  }
   renderFrame();
   audio?.sync(currentTime, playing, true);
 }
@@ -184,7 +207,7 @@ function seek(time: number): void {
 function step(direction: number): void {
   if (!composition) return;
   pause();
-  seek(currentTime + direction / composition.fps);
+  void seek(currentTime + direction / composition.fps);
 }
 
 function disposeCurrent(): void {
@@ -201,12 +224,10 @@ function disposeCurrent(): void {
   playButton.disabled = true;
   previousButton.disabled = true;
   nextButton.disabled = true;
-  regionButton.disabled = true;
-  setSelecting(false);
   seekInput.disabled = true;
 }
 
-async function load(input: RuntimeComposition, showControls: boolean): Promise<void> {
+async function load(input: Composition, showControls: boolean): Promise<void> {
   const generation = ++loadGeneration;
   disposeCurrent();
   controls.style.display = showControls ? '' : 'none';
@@ -216,14 +237,20 @@ async function load(input: RuntimeComposition, showControls: boolean): Promise<v
   let nextAudio: PreviewAudioMixer | null = null;
   let nextVideo: PreviewVideoMixer | null = null;
   try {
-    const needsThree = input.tracks.some((track) => track.kind === 'visual' && track.clips.some((clip) => clip.renderer === 'three'));
+    const needsThree = Array.isArray(input.scenes)
+      && input.scenes.some((scene) => Array.isArray(scene?.needs) && scene.needs.includes('three'));
     const three = needsThree
       ? await loadThree()
       : (globalThis as unknown as { THREE?: ThreeModule }).THREE;
     if (generation !== loadGeneration) return;
-    nextCompositor = new CanvasCompositor(input, { ...(three ? { three } : {}) });
-    nextAudio = new PreviewAudioMixer(nextCompositor.composition);
-    nextVideo = new PreviewVideoMixer(nextCompositor.composition, renderFrame);
+    const normalized = validateComposition(input);
+    nextVideo = new PreviewVideoMixer(normalized, renderFrame);
+    nextAudio = new PreviewAudioMixer(normalized);
+    nextCompositor = new CanvasCompositor(normalized, {
+      renderScale: PREVIEW_RENDER_SCALE,
+      ...(three ? { three } : {}),
+      videoSources: nextVideo.videoSources,
+    });
     await Promise.all([nextCompositor.ready, nextAudio.ready, nextVideo.ready]);
     if (generation !== loadGeneration) {
       nextCompositor.dispose();
@@ -241,7 +268,6 @@ async function load(input: RuntimeComposition, showControls: boolean): Promise<v
     playButton.disabled = false;
     previousButton.disabled = false;
     nextButton.disabled = false;
-    regionButton.disabled = false;
     seekInput.disabled = false;
     currentTime = 0;
     renderFrame();
@@ -261,39 +287,8 @@ async function load(input: RuntimeComposition, showControls: boolean): Promise<v
 playButton.addEventListener('click', () => playing ? pause() : play());
 previousButton.addEventListener('click', () => step(-1));
 nextButton.addEventListener('click', () => step(1));
-seekInput.addEventListener('input', () => seek(Number(seekInput.value)));
-regionButton.addEventListener('click', () => setSelecting(!selecting));
-canvas.addEventListener('pointerdown', (event) => {
-  if (!selecting || event.button !== 0) return;
-  const point = eventPoint(event);
-  if (!point) return;
-  pause();
-  dragStart = point;
-  canvas.setPointerCapture(event.pointerId);
-  showSelection(point, point);
-  event.preventDefault();
-});
-canvas.addEventListener('pointermove', (event) => {
-  if (!dragStart) return;
-  const bounds = contentBounds();
-  const point = eventPoint({
-    clientX: Math.max(bounds.left, Math.min(bounds.right, event.clientX)),
-    clientY: Math.max(bounds.top, Math.min(bounds.bottom, event.clientY)),
-  });
-  if (point) showSelection(dragStart, point);
-});
-canvas.addEventListener('pointerup', (event) => {
-  if (!dragStart) return;
-  const start = dragStart;
-  const point = eventPoint(event) ?? start;
-  dragStart = null;
-  setSelecting(false);
-  finishRegion(start, point);
-});
-canvas.addEventListener('pointercancel', () => { dragStart = null; setSelecting(false); });
-window.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && selecting) setSelecting(false);
-});
+seekInput.addEventListener('input', () => scrub(Number(seekInput.value)));
+seekInput.addEventListener('change', () => void seek(Number(seekInput.value)));
 
 window.addEventListener('message', (event: MessageEvent) => {
   if (event.source !== window.parent) return;
@@ -302,12 +297,43 @@ window.addEventListener('message', (event: MessageEvent) => {
   try {
     switch (data.type) {
       case 'load':
-        void load(data.composition as RuntimeComposition, data.controls !== false);
+        void load(data.composition as Composition, data.controls !== false);
         break;
       case 'play': play(); break;
       case 'pause': pause(); break;
-      case 'seek': seek(Number(data.time) || 0); break;
+      case 'seek': void seek(Number(data.time) || 0); break;
       case 'step': step(Number(data.direction) < 0 ? -1 : 1); break;
+      case 'clipsAt': {
+        const requestId = data.requestId;
+        try {
+          const time = Number(data.time ?? currentTime);
+          post('clips-at-result', {
+            requestId,
+            time: clampTime(time, composition?.duration ?? 0),
+            clips: clipsAt(time),
+          });
+        } catch (error) {
+          post('clips-at-error', {
+            requestId,
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
+        break;
+      }
+      case 'capture': {
+        const requestId = data.requestId;
+        const generation = loadGeneration;
+        void captureFrame(Number(data.time ?? currentTime)).then((result) => {
+          if (generation !== loadGeneration) throw new Error('Composition changed while capturing the frame');
+          post('capture-result', { requestId, ...result });
+        }).catch((error) => {
+          post('capture-error', {
+            requestId,
+            message: error instanceof Error ? error.message : String(error),
+          });
+        });
+        break;
+      }
       case 'destroy':
         loadGeneration += 1;
         disposeCurrent();

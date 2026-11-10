@@ -1,32 +1,82 @@
-export const PROTOCOL_VERSION = '0.1' as const;
+export const PROTOCOL_VERSION = '1.0' as const;
 
-export type PublicClipType = 'code' | 'audio' | 'subtitle' | 'video';
-export type TrackKind = 'visual' | 'audio' | 'subtitle' | 'video';
-
-export interface Cue {
+export interface CueChar {
   text: string;
   start: number;
   end: number;
 }
 
-export type ClipResourceType = 'image' | 'font';
-
-export interface ClipResource {
-  type: ClipResourceType;
-  /** Image lookup key for api.img(), or FontFace family for fonts. */
-  name: string;
-  src: string;
+export interface Cue {
+  text: string;
+  start: number;
+  end: number;
+  /** Scene-relative character timing for caption templates and other code scenes. */
+  chars: readonly CueChar[];
 }
 
-interface ClipBase {
+export type ClipResourceType = 'image' | 'font' | 'video';
+
+/**
+ * An external asset a scene reads synchronously. Video is declared here too:
+ * `api.video(name)` returns the decoded frame at the current scene time.
+ */
+export interface ClipResource {
+  type: ClipResourceType;
+  /** Lookup key for api.img() / api.video(), or FontFace family for fonts. */
+  name: string;
+  src: string;
+  /** Video only: source-time offset in seconds this scene starts reading from. Defaults to 0. */
+  start?: number;
+}
+
+/** Host capabilities a scene can require. The host loads them before the scene runs. */
+export type SceneCapability = 'three';
+
+/**
+ * Authored scene: one contiguous slice of the picture. Scenes carry no absolute
+ * start; their order defines the timeline and `duration` defines its length.
+ */
+export interface Scene {
+  id: string;
+  duration: number;
+  /** Canvas fill behind the scene. Use 'transparent' to let the host background through. */
+  background?: string;
+  /** Deterministic seed for api.rng(). */
+  seed?: number;
+  code: string;
+  cues?: Cue[];
+  resources?: ClipResource[];
+  /** Capabilities this scene needs, e.g. ['three']. Empty or absent means Canvas 2D only. */
+  needs?: SceneCapability[];
+}
+
+/**
+ * Sound event on the audio timeline. Audio is not a scene resource: no frame
+ * reads it, the mixer does. Overlapping events simply sum.
+ */
+export interface AudioEvent {
+  /** Optional stable label used in error messages. */
+  id?: string;
+  src: string;
+  /** Composition-absolute start in seconds. */
+  at: number;
+  duration: number;
+  role?: 'narration' | 'bgm' | 'sfx';
+  /** Normalized to [0, 1]. Defaults to 1. */
+  volume?: number;
+  /** Source-time offset in seconds. Defaults to 0. */
+  sourceStart?: number;
+  /** Linear ramp in seconds from the event start. Defaults to 0. */
+  fadeIn?: number;
+  /** Linear ramp in seconds ending at the event end. Defaults to 0. */
+  fadeOut?: number;
+}
+
+/** Scene as the runtime sees it: absolute start and picture size resolved. */
+export interface RuntimeScene {
   id: string;
   start: number;
   duration: number;
-}
-
-export interface CodeClipData extends ClipBase {
-  type: 'code';
-  renderer: 'canvas' | 'three';
   width: number;
   height: number;
   background: string;
@@ -34,71 +84,45 @@ export interface CodeClipData extends ClipBase {
   code: string;
   cues: Cue[];
   resources?: ClipResource[];
+  needs: SceneCapability[];
 }
 
-export interface AudioClipData extends ClipBase {
-  type: 'audio';
+/** Audio event with every default applied. */
+export interface RuntimeAudioEvent {
+  id: string;
   src: string;
+  at: number;
+  duration: number;
   role: 'narration' | 'bgm' | 'sfx';
   volume: number;
-  sourceStart?: number;
+  sourceStart: number;
+  fadeIn: number;
+  fadeOut: number;
 }
 
-export interface SubtitleStyle {
-  fontFamily: string;
-  fontSize: number;
-  fontWeight: string;
-  fontStyle: string;
-  lineHeight: number;
-  color: string;
-  background: string;
-  outlineColor: string;
-  outlineWidth: number;
-  paddingX: number;
-  paddingY: number;
-  borderRadius: number;
-  x: number;
-  bottom: number;
-  maxWidth: number;
-  align: 'left' | 'center' | 'right';
-}
-
-export interface SubtitleClipData extends ClipBase {
-  type: 'subtitle';
-  width: number;
-  height: number;
-  cues: Cue[];
-  style: SubtitleStyle;
-  resources?: ClipResource[];
-}
-
-export interface VideoClipData extends ClipBase {
-  type: 'video';
-  src: string;
-  sourceStart?: number;
-  /** Logical destination rectangle; defaults to the full composition. */
-  rect?: { x: number; y: number; width: number; height: number };
-}
-
-export type RuntimeClip = CodeClipData | AudioClipData | SubtitleClipData | VideoClipData;
-
-interface TrackBase<K extends TrackKind, C extends RuntimeClip> {
-  id: string;
-  kind: K;
-  clips: C[];
-}
-
-export type RuntimeTrack =
-  | TrackBase<'visual', CodeClipData>
-  | TrackBase<'audio', AudioClipData>
-  | TrackBase<'subtitle', SubtitleClipData>
-  | TrackBase<'video', VideoClipData>;
-
+/** Composition as the runtime sees it: every default applied, scenes timed. */
 export interface RuntimeComposition {
   version: typeof PROTOCOL_VERSION;
   width: number;
   height: number;
   fps: number;
   duration: number;
-  tracks: RuntimeTrack[];
+  /** Picture, in playback order. Scenes are contiguous and cover the full duration. */
+  scenes: RuntimeScene[];
+  /** Sound, as a flat event list. Order is irrelevant; overlaps mix. */
+  audio: RuntimeAudioEvent[];
+}
+
+/**
+ * Composition as an author writes it: no absolute times, no resolved sizes.
+ * Both hosts and generated code can produce this shape directly.
+ */
+export interface Composition {
+  version?: typeof PROTOCOL_VERSION;
+  width: number;
+  height: number;
+  fps?: number;
+  duration: number;
+  scenes: Scene[];
+  audio?: AudioEvent[];
 }

@@ -1,30 +1,31 @@
 import { PROTOCOL_VERSION } from '../protocol.js';
 
 export interface ErrorContext {
-  trackId?: string;
-  clipId?: string;
+  sceneId?: string;
+  /** Audio event id. Scenes carry no separate clip identity, so audio is the only event kind. */
+  audioEventId?: string;
   time?: number;
   resourceId?: string;
 }
 
 export class TicktoonError extends Error {
   readonly protocolVersion = PROTOCOL_VERSION;
-  readonly trackId: string | undefined;
-  readonly clipId: string | undefined;
+  readonly sceneId: string | undefined;
+  readonly audioEventId: string | undefined;
   readonly time: number | undefined;
   readonly resourceId: string | undefined;
 
   constructor(message: string, context: ErrorContext = {}, options?: ErrorOptions) {
     const location = [
-      context.trackId ? `track=${context.trackId}` : '',
-      context.clipId ? `clip=${context.clipId}` : '',
+      context.sceneId ? `scene=${context.sceneId}` : '',
+      context.audioEventId ? `audio=${context.audioEventId}` : '',
       context.time !== undefined ? `t=${context.time}` : '',
       context.resourceId ? `resource=${context.resourceId}` : '',
     ].filter(Boolean).join(', ');
     super(`[ticktoon v${PROTOCOL_VERSION}] ${message}${location ? ` (${location})` : ''}`, options);
     this.name = 'TicktoonError';
-    this.trackId = context.trackId;
-    this.clipId = context.clipId;
+    this.sceneId = context.sceneId;
+    this.audioEventId = context.audioEventId;
     this.time = context.time;
     this.resourceId = context.resourceId;
   }

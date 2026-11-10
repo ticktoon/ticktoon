@@ -1,109 +1,89 @@
 import type { ClipResource } from '../protocol.js';
 import { asTicktoonError } from './errors.js';
+import { ResourcePool, type ResourcePoolOptions } from './resource-pool.js';
 
-export type ImageLoader = (resource: ClipResource) => Promise<CanvasImageSource>;
-export type FontLoader = (resource: ClipResource) => Promise<FontFace>;
+export { ResourcePool, fontBytes } from './resource-pool.js';
+export type { FontLoader, ImageLoader, ResourcePoolOptions, ResourcePoolStats } from './resource-pool.js';
 
-async function defaultImageLoader(resource: ClipResource): Promise<HTMLImageElement> {
-  if (typeof Image === 'undefined') throw new Error('Image loading requires a browser host');
-  const image = new Image();
-  image.crossOrigin = 'anonymous';
-  image.decoding = 'async';
-  await new Promise<void>((resolve, reject) => {
-    image.onload = () => resolve();
-    image.onerror = () => reject(new Error(`Unable to load image: ${resource.src}`));
-    image.src = resource.src;
-  });
-  return image;
+/** Video resources are descriptors only: decoding belongs to the host's frame sources. */
+export interface VideoResourceRef {
+  src: string;
+  start: number;
 }
 
-async function defaultFontLoader(resource: ClipResource): Promise<FontFace> {
-  if (typeof FontFace === 'undefined' || typeof document === 'undefined') {
-    throw new Error('Font loading requires a browser host');
-  }
-  const font = new FontFace(resource.name, `url(${JSON.stringify(resource.src)})`);
-  await font.load();
-  document.fonts.add(font);
-  return font;
-}
+/** Loaders belong to the shared pool, not to a single scene. */
+export type ResourceStoreOptions = ResourcePoolOptions;
 
-export interface ResourceStoreOptions {
-  imageLoader?: ImageLoader;
-  fontLoader?: FontLoader;
-}
-
-/** Clip-owned resources. No scene-frame code is allowed to populate these stores. */
+/**
+ * Per-scene view of the shared pool. Declaring is synchronous and free; nothing
+ * is fetched until acquire() runs, which is what makes loading lazy per scene.
+ */
 export class ResourceStore {
-  private readonly images = new Map<string, CanvasImageSource>();
-  private readonly fonts = new Map<string, FontFace>();
-  private readonly imageLoader: ImageLoader;
-  private readonly fontLoader: FontLoader;
+  private readonly byName = new Map<string, ClipResource>();
+  private readonly videos = new Map<string, VideoResourceRef>();
+  private readonly pool: ResourcePool;
+  private readonly sceneId: string;
+  private pending: Promise<void> | null = null;
   private disposed = false;
 
-  constructor(options: ResourceStoreOptions = {}) {
-    this.imageLoader = options.imageLoader ?? defaultImageLoader;
-    this.fontLoader = options.fontLoader ?? defaultFontLoader;
+  constructor(pool: ResourcePool, sceneId: string) {
+    this.pool = pool;
+    this.sceneId = sceneId;
   }
 
-  async preload(resources: ClipResource[] | undefined, clipId: string): Promise<void> {
-    if (this.disposed) throw new Error(`Resource store for clip ${clipId} is disposed`);
+  /** Validates and records names only. Call acquire() before the scene runs. */
+  declare(resources: ClipResource[] | undefined): void {
+    if (this.disposed) throw new Error(`Resource store for scene ${this.sceneId} is disposed`);
     const entries = resources ?? [];
-    assertUniqueNames(entries, clipId);
-
-    await Promise.all(entries.map(async (resource) => {
-      if (resource.type === 'image') {
-        try {
-          const image = await this.imageLoader(resource);
-          if (this.disposed) {
-            closeImage(image);
-            throw new Error('Resource store was disposed during image preload');
-          }
-          this.images.set(resource.name, image);
-        } catch (error) {
-          throw asTicktoonError(error, 'Image preload failed', { clipId, resourceId: resource.name });
-        }
-      } else {
-        try {
-          const font = await this.fontLoader(resource);
-          if (this.disposed) {
-            if (typeof document !== 'undefined') document.fonts.delete(font);
-            throw new Error('Resource store was disposed during font preload');
-          }
-          this.fonts.set(resource.name, font);
-        } catch (error) {
-          throw asTicktoonError(error, 'Font preload failed', { clipId, resourceId: resource.name });
-        }
+    assertUniqueNames(entries, this.sceneId);
+    for (const resource of entries) {
+      if (resource.type === 'video') {
+        this.videos.set(resource.name, { src: resource.src, start: resource.start ?? 0 });
+        continue;
       }
-    }));
+      this.byName.set(resource.name, resource);
+    }
+  }
+
+  /** Idempotent. Concurrent callers wait on the same load. */
+  acquire(): Promise<void> {
+    if (this.pending) return this.pending;
+    if (this.disposed) return Promise.reject(new Error(`Resource store for scene ${this.sceneId} is disposed`));
+    this.pending = Promise.all(
+      [...this.byName.values()].map((resource) => this.pool.acquire(resource, this.sceneId)),
+    ).then(() => undefined);
+    return this.pending;
   }
 
   image(name: string): CanvasImageSource | null {
-    return this.images.get(name) ?? null;
+    const resource = this.byName.get(name);
+    return resource ? this.pool.image(resource.src) : null;
+  }
+
+  font(name: string): FontFace | null {
+    const resource = this.byName.get(name);
+    return resource ? this.pool.font(resource.src) : null;
+  }
+
+  video(name: string): VideoResourceRef | null {
+    return this.videos.get(name) ?? null;
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    for (const image of this.images.values()) closeImage(image);
-    if (typeof document !== 'undefined') {
-      for (const font of this.fonts.values()) document.fonts.delete(font);
-    }
-    this.images.clear();
-    this.fonts.clear();
+    this.byName.clear();
+    this.videos.clear();
   }
 }
 
-function closeImage(image: CanvasImageSource): void {
-  if (typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap) image.close();
-}
-
-function assertUniqueNames(resources: ClipResource[], clipId: string): void {
+function assertUniqueNames(resources: ClipResource[], sceneId: string): void {
   const names = new Set<string>();
   for (const resource of resources) {
     const key = `${resource.type}:${resource.name}`;
     if (names.has(key)) {
       throw asTicktoonError(new Error(resource.name), `Duplicate ${resource.type} resource name`, {
-        clipId,
+        sceneId,
         resourceId: resource.name,
       });
     }
