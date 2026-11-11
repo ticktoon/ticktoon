@@ -65,14 +65,22 @@ export class PreviewVideoMixer {
     }
   }
 
-  /** Wait until active video elements have presented the requested seek frame. */
+  /**
+   * Wait until active video elements have presented the requested seek frame.
+   *
+   * A seek drops readyState to HAVE_METADATA until the frame lands, so a low
+   * readyState during a seek means "wait", not "skip". Skipping it lets a
+   * capture snapshot the scene before its video frames exist, which renders
+   * video-backed scenes as flat fills on the first capture after a seek.
+   */
   async settle(time: number): Promise<void> {
     if (this.disposed) return;
     const pending: Promise<void>[] = [];
     for (const [src, element] of this.elements) {
       const active = this.bindingAt(src, time);
-      if (!active || element.readyState < 2) continue;
-      const desired = active.sourceStart + time - active.start;
+      // Ready state 0 has no metadata yet, so it cannot accept a seek target.
+      if (!active || element.readyState < 1) continue;
+      const desired = seekTime(element, active.sourceStart + time - active.start);
       if (!element.seeking && Math.abs(element.currentTime - desired) < 0.001) continue;
       pending.push(waitForSeekFrame(element, desired));
     }
@@ -126,15 +134,39 @@ export class PreviewVideoMixer {
   }
 }
 
+/**
+ * Clamp a seek target into the clip. Seeking past the end would settle on the
+ * clipped duration while the caller keeps asking for the original time, so the
+ * seek frame would never match.
+ */
+function seekTime(element: HTMLVideoElement, time: number): number {
+  const target = Number.isFinite(time) ? Math.max(0, time) : 0;
+  if (!Number.isFinite(element.duration) || element.duration <= 0) return target;
+  return Math.min(target, Math.max(0, element.duration - 0.001));
+}
+
+/**
+ * Resolve once the element holds the frame at `desired`.
+ *
+ * The wait completes on `seeked` / `loadeddata` / `canplay` instead of
+ * `requestVideoFrameCallback`: the mixer keeps its elements out of the
+ * compositor (`display: none`), so presentation callbacks never fire and a
+ * capture that depended on them stalled. A settled seek already exposes the
+ * new frame to drawImage.
+ */
 function waitForSeekFrame(element: HTMLVideoElement, desired: number): Promise<void> {
   return new Promise<void>((resolve, reject) => {
-    let presenting = false;
+    let done = false;
     const cleanup = () => {
-      element.removeEventListener('seeked', onSeeked);
+      done = true;
+      element.removeEventListener('seeked', check);
+      element.removeEventListener('loadeddata', check);
+      element.removeEventListener('canplay', check);
       element.removeEventListener('error', onError);
       element.removeEventListener('emptied', onError);
     };
-    const onSeeked = () => {
+    const check = () => {
+      if (done) return;
       if (Math.abs(element.currentTime - desired) >= 0.001) {
         try {
           if (!element.seeking) element.currentTime = desired;
@@ -144,36 +176,20 @@ function waitForSeekFrame(element: HTMLVideoElement, desired: number): Promise<v
         }
         return;
       }
-      if (presenting) return;
-      presenting = true;
-      const presented = () => {
-        cleanup();
-        resolve();
-      };
-      if (typeof element.requestVideoFrameCallback === 'function') {
-        element.requestVideoFrameCallback(presented);
-      } else {
-        presented();
-      }
+      if (element.seeking || element.readyState < 2) return;
+      cleanup();
+      resolve();
     };
     const onError = () => {
       cleanup();
       reject(new Error('Video element failed while seeking the capture frame'));
     };
-    element.addEventListener('seeked', onSeeked);
+    element.addEventListener('seeked', check);
+    element.addEventListener('loadeddata', check);
+    element.addEventListener('canplay', check);
     element.addEventListener('error', onError);
     element.addEventListener('emptied', onError);
-    if (!element.seeking && Math.abs(element.currentTime - desired) < 0.001) {
-      cleanup();
-      resolve();
-      return;
-    }
-    try {
-      if (!element.seeking) element.currentTime = desired;
-    } catch (error) {
-      cleanup();
-      reject(error);
-    }
+    check();
   });
 }
 
