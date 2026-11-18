@@ -22,9 +22,11 @@ export class PreviewAudioMixer {
 
   private readonly events: readonly RuntimeAudioEvent[];
   private readonly entries = new Map<string, AudioEntry>();
+  private readonly onPlaybackError: (error: unknown) => void;
   private disposed = false;
 
-  constructor(composition: RuntimeComposition) {
+  constructor(composition: RuntimeComposition, onPlaybackError: (error: unknown) => void = () => {}) {
+    this.onPlaybackError = onPlaybackError;
     this.events = composition.audio;
     for (const src of new Set(this.events.map((event) => event.src))) {
       const element = document.createElement('audio');
@@ -68,7 +70,7 @@ export class PreviewAudioMixer {
         else if (Math.abs(drift) <= 0.08) element.playbackRate = 1;
       }
 
-      if (playing && element.paused) void element.play().catch(() => {});
+      if (playing && element.paused) void element.play().catch((error) => this.onPlaybackError(error));
       else if (!playing && !element.paused) {
         element.pause();
         element.playbackRate = 1;

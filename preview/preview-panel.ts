@@ -245,7 +245,9 @@ async function load(input: Composition, showControls: boolean): Promise<void> {
     if (generation !== loadGeneration) return;
     const normalized = validateComposition(input);
     nextVideo = new PreviewVideoMixer(normalized, renderFrame);
-    nextAudio = new PreviewAudioMixer(normalized);
+    nextAudio = new PreviewAudioMixer(normalized, (error) => {
+      post('audio-error', { message: error instanceof Error ? error.message : String(error) });
+    });
     nextCompositor = new CanvasCompositor(normalized, {
       renderScale: PREVIEW_RENDER_SCALE,
       ...(three ? { three } : {}),
@@ -287,8 +289,15 @@ async function load(input: Composition, showControls: boolean): Promise<void> {
 playButton.addEventListener('click', () => playing ? pause() : play());
 previousButton.addEventListener('click', () => step(-1));
 nextButton.addEventListener('click', () => step(1));
-seekInput.addEventListener('input', () => scrub(Number(seekInput.value)));
-seekInput.addEventListener('change', () => void seek(Number(seekInput.value)));
+seekInput.addEventListener('pointerdown', () => pause());
+seekInput.addEventListener('input', () => {
+  pause();
+  scrub(Number(seekInput.value));
+});
+seekInput.addEventListener('change', () => {
+  pause();
+  void seek(Number(seekInput.value));
+});
 
 window.addEventListener('message', (event: MessageEvent) => {
   if (event.source !== window.parent) return;

@@ -11,8 +11,10 @@ const status = byId<HTMLSpanElement>('status');
 let composition: Composition | null = null;
 let currentTime = 0;
 let lastMtime = 0;
+let lastTrackFile = '';
 let pendingSeek: number | null = null;
 let refreshGeneration = 0;
+let previewOffline = false;
 
 const post = (type: string, payload: Record<string, unknown> = {}) => {
   panel.contentWindow?.postMessage({ __source: PAGE_TAG, type, ...payload }, '*');
@@ -41,6 +43,7 @@ async function refreshAll(keepTime: boolean): Promise<void> {
     if (generation !== refreshGeneration) return;
     composition = raw as Composition;
     lastMtime = meta.mtimeMs;
+    lastTrackFile = meta.trackFile || lastTrackFile;
     errorLabel.textContent = '';
     await loadToPanel(generation);
   } catch (error) {
@@ -62,9 +65,13 @@ window.addEventListener('message', (event: MessageEvent) => {
         post('seek', { time: pendingSeek });
         pendingSeek = null;
       }
+      window.dispatchEvent(new Event('ticktoon-preview-loaded'));
       break;
     case 'time':
       currentTime = Number(data.time) || 0;
+      break;
+    case 'audio-error':
+      errorLabel.textContent = `音频播放失败：${String(data.message || '浏览器拒绝了播放')}`;
       break;
     case 'error':
       errorLabel.textContent = String(data.message || '预览错误');
@@ -76,11 +83,14 @@ setInterval(() => {
   void (async () => {
     try {
       const meta = await fetchJson('/api/track-meta');
-      if (lastMtime && meta.mtimeMs !== lastMtime) {
-        status.textContent = 'composition 已更新，正在重新加载…';
+      const reconnected = previewOffline;
+      previewOffline = false;
+      const projectChanged = meta.trackFile && meta.trackFile !== lastTrackFile;
+      if (reconnected || projectChanged || (lastMtime && meta.mtimeMs !== lastMtime)) {
+        status.textContent = reconnected ? '预览服务已恢复，正在重新加载…' : 'composition 已更新，正在重新加载…';
         await refreshAll(true);
       }
-    } catch { /* The task server may have shut down. */ }
+    } catch { previewOffline = true; }
   })();
 }, 2000);
 
