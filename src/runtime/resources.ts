@@ -3,7 +3,7 @@ import { asTicktoonError } from './errors.js';
 import { ResourcePool, type ResourcePoolOptions } from './resource-pool.js';
 
 export { ResourcePool, fontBytes } from './resource-pool.js';
-export type { FontLoader, ImageLoader, ResourcePoolOptions, ResourcePoolStats } from './resource-pool.js';
+export type { DataLoader, FontLoader, ImageLoader, ResourcePoolOptions, ResourcePoolStats } from './resource-pool.js';
 
 /** Video resources are descriptors only: decoding belongs to the host's frame sources. */
 export interface VideoResourceRef {
@@ -63,6 +63,11 @@ export class ResourceStore {
   font(name: string): FontFace | null {
     const resource = this.byName.get(name);
     return resource ? this.pool.font(resource.src) : null;
+  }
+
+  data(name: string): string | null {
+    const resource = this.byName.get(name);
+    return resource ? this.pool.data(resource.src) : null;
   }
 
   video(name: string): VideoResourceRef | null {

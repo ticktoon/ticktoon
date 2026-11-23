@@ -34,6 +34,8 @@ export interface CodeSceneApi {
   readonly seed: number;
   rng(): () => number;
   img(name: string): CanvasImageSource | null;
+  /** Raw text of a data resource, fetched once at prepare time; no parsing by the engine. */
+  data(name: string): string | null;
   /**
    * Decoded frame of a video resource at the current scene time, or null while
    * the host has not published it yet. The scene decides placement, crop, and masking.
@@ -278,6 +280,7 @@ export class CodeClip implements IFrameClip {
       seed: this.data.seed,
       rng: () => createSeededRng(this.data.seed),
       img: (name: string) => this.resources.image(name),
+      data: (name: string) => this.resources.data(name),
       video: (name: string) => this.videoFrame(name, t),
       canvas: (width: number, height: number) => this.createCanvas(width, height),
       THREE: this.three,

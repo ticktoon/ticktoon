@@ -1,6 +1,6 @@
 {
   "name": "ticktoon",
-  "version": "1.0.0",
+  "version": "1.0.3",
   "license": "Apache-2.0",
   "type": "module",
   "description": "Deterministic frame engine for LLM-authored video",
@@ -15,11 +15,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ticktoon/ticktoon.git"
+    "url": "git+https://github.com/shidongdi/ticktoon.git"
   },
-  "homepage": "https://github.com/ticktoon/ticktoon#readme",
+  "homepage": "https://github.com/shidongdi/ticktoon#readme",
   "bugs": {
-    "url": "https://github.com/ticktoon/ticktoon/issues"
+    "url": "https://github.com/shidongdi/ticktoon/issues"
   },
   "exports": {
     ".": {
@@ -48,6 +48,9 @@
     "docs",
     "preview"
   ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/"
+  },
   "scripts": {
     "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.json && node scripts/build-browser.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.preview.json"

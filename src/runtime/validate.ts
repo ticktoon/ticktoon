@@ -102,7 +102,7 @@ function validateResources(resources: unknown, sceneId: string): void {
   for (const resource of resources) {
     const value = record(resource, 'Resource must be an object');
     const type = nonEmptyString(value.type, 'resource.type', sceneId);
-    if (type !== 'image' && type !== 'font' && type !== 'video') {
+    if (type !== 'image' && type !== 'font' && type !== 'video' && type !== 'data') {
       fail(`Unknown resource type: ${type}`, sceneId);
     }
     const name = nonEmptyString(value.name, 'resource.name', sceneId);

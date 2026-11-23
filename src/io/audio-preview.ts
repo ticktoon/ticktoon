@@ -6,6 +6,8 @@ interface AudioEntry {
   element: HTMLAudioElement;
   objectUrl: string;
   lastSeekAt: number;
+  playRequest: number;
+  playPending: boolean;
 }
 
 const SEEK_THRESHOLD = 0.5;
@@ -33,7 +35,7 @@ export class PreviewAudioMixer {
       element.preload = 'auto';
       element.style.display = 'none';
       document.body.appendChild(element);
-      this.entries.set(src, { element, objectUrl: '', lastSeekAt: -Infinity });
+      this.entries.set(src, { element, objectUrl: '', lastSeekAt: -Infinity, playRequest: 0, playPending: false });
     }
     this.ready = this.load().catch((error) => {
       this.dispose();
@@ -48,6 +50,8 @@ export class PreviewAudioMixer {
       const active = this.eventAt(src, time);
       const { element } = entry;
       if (!active) {
+        entry.playRequest += 1;
+        entry.playPending = false;
         if (!element.paused) element.pause();
         element.playbackRate = 1;
         continue;
@@ -70,9 +74,23 @@ export class PreviewAudioMixer {
         else if (Math.abs(drift) <= 0.08) element.playbackRate = 1;
       }
 
-      if (playing && element.paused) void element.play().catch((error) => this.onPlaybackError(error));
-      else if (!playing && !element.paused) {
-        element.pause();
+      if (playing && element.paused) {
+        if (!entry.playPending) {
+          entry.playPending = true;
+          const request = ++entry.playRequest;
+          void element.play().then(() => {
+            entry.playPending = false;
+            if (request !== entry.playRequest) element.pause();
+          }).catch((error) => {
+            entry.playPending = false;
+            if (error?.name === 'AbortError') return;
+            if (request === entry.playRequest) this.onPlaybackError(error);
+          });
+        }
+      } else if (!playing) {
+        entry.playRequest += 1;
+        entry.playPending = false;
+        if (!element.paused) element.pause();
         element.playbackRate = 1;
       }
     }
@@ -82,6 +100,8 @@ export class PreviewAudioMixer {
     if (this.disposed) return;
     this.disposed = true;
     for (const entry of this.entries.values()) {
+      entry.playRequest += 1;
+      entry.playPending = false;
       entry.element.pause();
       entry.element.removeAttribute('src');
       entry.element.load();

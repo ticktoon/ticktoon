@@ -3,6 +3,7 @@ import { asTicktoonError } from './errors.js';
 
 export type ImageLoader = (resource: ClipResource) => Promise<CanvasImageSource>;
 export type FontLoader = (resource: ClipResource) => Promise<FontFace>;
+export type DataLoader = (resource: ClipResource) => Promise<string>;
 
 async function defaultImageLoader(resource: ClipResource): Promise<HTMLImageElement> {
   if (typeof Image === 'undefined') throw new Error('Image loading requires a browser host');
@@ -43,8 +44,21 @@ async function defaultFontLoader(resource: ClipResource): Promise<FontFace> {
   return font;
 }
 
+/**
+ * Data resources are fetched as raw text with no parsing: the engine does not
+ * know whether the file is JSON, CSV or prose. Scene code interprets the text,
+ * so the engine stays format-agnostic and deterministic (no per-frame IO).
+ */
+async function defaultDataLoader(resource: ClipResource): Promise<string> {
+  const response = await fetch(resource.src);
+  if (!response.ok) throw new Error(`Data fetch failed: HTTP ${response.status}`);
+  return response.text();
+}
+
+type Value = CanvasImageSource | FontFace | string;
+
 interface Entry {
-  value: CanvasImageSource | FontFace | null;
+  value: Value | null;
   bytes: number;
   /** Shared by every concurrent caller, so one source is fetched once. */
   promise: Promise<void> | null;
@@ -53,12 +67,14 @@ interface Entry {
 export interface ResourcePoolOptions {
   imageLoader?: ImageLoader;
   fontLoader?: FontLoader;
+  dataLoader?: DataLoader;
 }
 
 export interface ResourcePoolStats {
   images: number;
   fonts: number;
-  /** Estimated decoded bytes. Fonts count their file size, which is a lower bound. */
+  data: number;
+  /** Estimated decoded bytes. Fonts and data count their file size, a lower bound. */
   bytes: number;
 }
 
@@ -69,22 +85,25 @@ export interface ResourcePoolStats {
  * the cache never evicts, because a scrubbed timeline can return to any scene.
  */
 export class ResourcePool {
-  private readonly images = new Map<string, Entry>();
-  private readonly fonts = new Map<string, Entry>();
+  private readonly imagesBySrc = new Map<string, Entry>();
+  private readonly fontsBySrc = new Map<string, Entry>();
+  private readonly dataBySrc = new Map<string, Entry>();
   private readonly imageLoader: ImageLoader;
   private readonly fontLoader: FontLoader;
+  private readonly dataLoader: DataLoader;
   private disposed = false;
 
   constructor(options: ResourcePoolOptions = {}) {
     this.imageLoader = options.imageLoader ?? defaultImageLoader;
     this.fontLoader = options.fontLoader ?? defaultFontLoader;
+    this.dataLoader = options.dataLoader ?? defaultDataLoader;
   }
 
   /** Idempotent per source; concurrent callers share one load. Video is not loaded here. */
   acquire(resource: ClipResource, sceneId: string): Promise<void> {
     if (this.disposed) return Promise.reject(new Error(`Resource pool is disposed (scene ${sceneId})`));
     if (resource.type === 'video') return Promise.resolve();
-    const table = resource.type === 'image' ? this.images : this.fonts;
+    const table = this.tableFor(resource.type);
     const existing = table.get(resource.src);
     if (existing) return existing.promise ?? Promise.resolve();
 
@@ -100,6 +119,13 @@ export class ResourcePool {
         entry.bytes = estimateImageBytes(image);
         return;
       }
+      if (resource.type === 'data') {
+        const text = await this.dataLoader(resource);
+        if (this.disposed) return;
+        entry.value = text;
+        entry.bytes = estimateDataBytes(text);
+        return;
+      }
       const font = await this.fontLoader(resource);
       if (this.disposed) {
         releaseValue('font', font);
@@ -111,7 +137,7 @@ export class ResourcePool {
     // Publish the entry before awaiting so a concurrent acquire joins this load.
     entry.promise = load().catch((error) => {
       table.delete(resource.src);
-      throw asTicktoonError(error, `${resource.type === 'image' ? 'Image' : 'Font'} load failed`, {
+      throw asTicktoonError(error, `${this.labelFor(resource.type)} load failed`, {
         sceneId,
         resourceId: resource.name,
       });
@@ -121,35 +147,55 @@ export class ResourcePool {
   }
 
   image(src: string): CanvasImageSource | null {
-    const value = this.images.get(src)?.value;
+    const value = this.imagesBySrc.get(src)?.value;
     return value == null ? null : value as CanvasImageSource;
   }
 
   font(src: string): FontFace | null {
-    const value = this.fonts.get(src)?.value;
+    const value = this.fontsBySrc.get(src)?.value;
     return value == null ? null : value as FontFace;
+  }
+
+  /** Raw text of a data resource; no parsing is performed by the engine. */
+  data(src: string): string | null {
+    const value = this.dataBySrc.get(src)?.value;
+    return typeof value === 'string' ? value : null;
   }
 
   /** True while this source is resident, loaded or in flight. */
   has(src: string): boolean {
-    return this.images.has(src) || this.fonts.has(src);
+    return this.imagesBySrc.has(src) || this.fontsBySrc.has(src) || this.dataBySrc.has(src);
   }
 
   /** Read-only accounting. Nothing in the engine makes decisions from it. */
   stats(): ResourcePoolStats {
     let bytes = 0;
-    for (const entry of this.images.values()) bytes += entry.bytes;
-    for (const entry of this.fonts.values()) bytes += entry.bytes;
-    return { images: this.images.size, fonts: this.fonts.size, bytes };
+    for (const entry of this.imagesBySrc.values()) bytes += entry.bytes;
+    for (const entry of this.fontsBySrc.values()) bytes += entry.bytes;
+    for (const entry of this.dataBySrc.values()) bytes += entry.bytes;
+    return { images: this.imagesBySrc.size, fonts: this.fontsBySrc.size, data: this.dataBySrc.size, bytes };
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    for (const entry of this.images.values()) releaseValue('image', entry.value);
-    for (const entry of this.fonts.values()) releaseValue('font', entry.value);
-    this.images.clear();
-    this.fonts.clear();
+    for (const entry of this.imagesBySrc.values()) releaseValue('image', entry.value as CanvasImageSource | null);
+    for (const entry of this.fontsBySrc.values()) releaseValue('font', entry.value as FontFace | null);
+    this.imagesBySrc.clear();
+    this.fontsBySrc.clear();
+    this.dataBySrc.clear();
+  }
+
+  private tableFor(type: ClipResource['type']): Map<string, Entry> {
+    if (type === 'image') return this.imagesBySrc;
+    if (type === 'data') return this.dataBySrc;
+    return this.fontsBySrc;
+  }
+
+  private labelFor(type: ClipResource['type']): string {
+    if (type === 'image') return 'Image';
+    if (type === 'data') return 'Data';
+    return 'Font';
   }
 }
 
@@ -162,6 +208,10 @@ function estimateImageBytes(image: CanvasImageSource): number {
 
 function estimateFontBytes(font: FontFace): number {
   return fontBytes(font);
+}
+
+function estimateDataBytes(text: string): number {
+  return typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(text).byteLength : text.length;
 }
 
 function releaseValue(type: 'image' | 'font', value: CanvasImageSource | FontFace | null): void {

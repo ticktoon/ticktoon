@@ -14,15 +14,16 @@ export interface Cue {
   chars: readonly CueChar[];
 }
 
-export type ClipResourceType = 'image' | 'font' | 'video';
+export type ClipResourceType = 'image' | 'font' | 'video' | 'data';
 
 /**
  * An external asset a scene reads synchronously. Video is declared here too:
  * `api.video(name)` returns the decoded frame at the current scene time.
+ * Data resources are fetched as raw text; parsing is left to the scene's own code.
  */
 export interface ClipResource {
   type: ClipResourceType;
-  /** Lookup key for api.img() / api.video(), or FontFace family for fonts. */
+  /** Lookup key for api.img() / api.data() / api.video(), or FontFace family for fonts. */
   name: string;
   src: string;
   /** Video only: source-time offset in seconds this scene starts reading from. Defaults to 0. */

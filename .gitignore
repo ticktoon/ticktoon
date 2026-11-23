@@ -4,6 +4,8 @@ logs
 node_modules
 dist
 *.local
+.claude/settings.local.json
+.npmrc
 
 # Editor directories and files
 .vscode/*
