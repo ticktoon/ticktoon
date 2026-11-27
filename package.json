@@ -15,11 +15,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/shidongdi/ticktoon.git"
+    "url": "git+https://github.com/ticktoon/ticktoon.git"
   },
-  "homepage": "https://github.com/shidongdi/ticktoon#readme",
+  "homepage": "https://github.com/ticktoon/ticktoon#readme",
   "bugs": {
-    "url": "https://github.com/shidongdi/ticktoon/issues"
+    "url": "https://github.com/ticktoon/ticktoon/issues"
   },
   "exports": {
     ".": {
