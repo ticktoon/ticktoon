@@ -29,7 +29,7 @@ Style packages, voice-over, captions, and the complete AI production workflow li
 
 ![Ticktoon demo: playback and export recorded from the examples page](https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon-demo.gif)
 
-**[Explore the examples](https://github.com/ticktoon/ticktoon/tree/main/examples)** — complete compositions, playback controls, frame stepping, and in-browser MP4 export.
+**[Try it live](https://ticktoon.github.io/ticktoon/examples/)** · [Examples source](https://github.com/ticktoon/ticktoon/tree/main/examples) — complete compositions, playback controls, frame stepping, and in-browser MP4 export.
 
 ## Key advantages
 

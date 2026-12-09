@@ -1,6 +1,8 @@
 import { defineConfig } from 'vite';
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  // Relative assets keep the build portable under /ticktoon/examples/.
+  base: command === 'build' ? './' : '/',
   server: {
     port: 5180,
   },
@@ -8,4 +10,4 @@ export default defineConfig({
     target: 'chrome120',
     outDir: 'dist',
   },
-});
+}));
