@@ -29,7 +29,7 @@
 
 ![Ticktoon 演示：播放、逐帧与导出操作](https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon-demo.gif)
 
-**[查看 examples](https://github.com/ticktoon/ticktoon/tree/main/examples)** —— 包含完整 composition、播放控制、逐帧检查和浏览器内 MP4 导出实现。
+**[在线体验](https://ticktoon.github.io/ticktoon/examples/)** · [examples 源码](https://github.com/ticktoon/ticktoon/tree/main/examples) —— 包含完整 composition、播放控制、逐帧检查和浏览器内 MP4 导出实现。
 
 ## 核心优势
 
