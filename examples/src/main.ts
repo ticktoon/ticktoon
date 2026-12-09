@@ -1,6 +1,7 @@
 import { CanvasCompositor } from 'ticktoon';
 import { exportComposition } from 'ticktoon/io';
 import { composition } from './scenes';
+import scenesSource from './scenes.ts?raw';
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const node = document.getElementById(id);
@@ -15,6 +16,8 @@ const nextButton = $<HTMLButtonElement>('next');
 const scrub = $<HTMLInputElement>('scrub');
 const readout = $('readout');
 const exportButton = $<HTMLButtonElement>('export');
+const sceneCode = $<HTMLElement>('scene-code');
+sceneCode.textContent = scenesSource;
 
 const { duration } = composition;
 const fps = composition.fps ?? 30;

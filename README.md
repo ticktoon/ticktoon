@@ -23,13 +23,13 @@
 
 Ticktoon is suited to code-authored video and browser applications that need frame-level control and the same rendering path for preview and export.
 
-Style packages, voice-over, captions, and the complete AI production workflow live in the sibling [`ticktoon-skill`](https://github.com/ticktoon/ticktoon-skill).
+<p align="center">
+  <a href="https://ticktoon.github.io/ticktoon/examples/"><img alt="Try the live demo" src="https://img.shields.io/badge/Live_Demo-Try_it_now-27C9A5?style=for-the-badge&amp;logo=googlechrome&amp;logoColor=white" height="32"></a>
+</p>
 
-**Demo** — playback, frame stepping, and in-browser export:
+**Examples** — preview, frame-step, export MP4, and inspect the complete scene code ([examples source](https://github.com/ticktoon/ticktoon/tree/main/examples)):
 
-![Ticktoon demo: playback and export recorded from the examples page](https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon-demo.gif)
-
-**[Try it live](https://ticktoon.github.io/ticktoon/examples/)** · [Examples source](https://github.com/ticktoon/ticktoon/tree/main/examples) — complete compositions, playback controls, frame stepping, and in-browser MP4 export.
+![Ticktoon examples showing video preview, playback controls, and scene source code](https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/example_snapshot.jpg)
 
 ## Key advantages
 
@@ -50,7 +50,9 @@ Style packages, voice-over, captions, and the complete AI production workflow li
 - **Engine usage and installation:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.zh-CN.md)
 - **Writing scene code:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/scene.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/scene.zh-CN.md)
 
-**Ticktoon is a stable Canvas rendering core.** Content protocol **v1.0** and its public API compatibility contract are frozen. See [protocol and preview integration](https://github.com/ticktoon/ticktoon/blob/main/docs/spec/v1.0.md) ([简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/spec/v1.0.zh-CN.md)); feature development and AI workflow tooling live in [`ticktoon-skill`](https://github.com/ticktoon/ticktoon-skill).
+**Ticktoon is a stable Canvas rendering core.** Content protocol **v1.0** and its public API compatibility contract are frozen. See [protocol and preview integration](https://github.com/ticktoon/ticktoon/blob/main/docs/spec/v1.0.md) ([简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/spec/v1.0.zh-CN.md));
+
+Style packages, voice-over, captions, and the complete AI production workflow live in the sibling [ticktoon-skill](https://github.com/ticktoon/ticktoon-skill).
 
 ## License
 
