@@ -31,9 +31,6 @@ jobs:
           cache: npm
           cache-dependency-path: examples/package-lock.json
 
-      - name: Configure Pages
-        uses: actions/configure-pages@v5
-
       - name: Install dependencies
         working-directory: examples
         run: npm ci
