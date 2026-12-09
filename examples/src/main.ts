@@ -18,12 +18,13 @@ const exportButton = $<HTMLButtonElement>('export');
 
 const { duration } = composition;
 const fps = composition.fps ?? 30;
+mount.style.aspectRatio = `${composition.width} / ${composition.height}`;
 
 const compositor = new CanvasCompositor(composition);
 await compositor.ready;
 mount.append(compositor.canvas);
 
-const state = { time: 0, playing: true, scrubbing: false, last: performance.now() };
+const state = { time: 0, playing: false, scrubbing: false, last: performance.now() };
 scrub.max = String(duration);
 scrub.step = String(1 / fps);
 
@@ -166,5 +167,6 @@ exportButton.addEventListener('click', async () => {
   }
 });
 
-setPlaying(true);
+setPlaying(false);
+paint();
 requestAnimationFrame(tickLoop);
