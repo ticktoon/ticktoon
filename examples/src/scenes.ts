@@ -1,6 +1,6 @@
 import type { Composition } from 'ticktoon';
-import logoUrl from '../../assets/ticktoon_logo.png';
-import fontUrl from '../../assets/DingTalk-JinBuTi.woff2';
+import logoUrl from './assets/ticktoon_logo.png';
+import fontUrl from './assets/DingTalk-JinBuTi.woff2';
 
 const FONT_NAME = 'DingTalk-JinBuTi';
 
