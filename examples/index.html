@@ -17,24 +17,34 @@
     --accent: #e0c896;
   }
   * { box-sizing: border-box; }
+  html, body { height: 100%; }
   body {
     margin: 0;
+    overflow: hidden;
     background: var(--bg);
     color: var(--text);
     font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   }
-  main { max-width: 980px; margin: 0 auto; padding: 48px 24px 72px; }
+  main { height: 100vh; }
   h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: .01em; }
-  .lede { margin: 0 0 28px; color: var(--dim); }
-  .lede code { color: var(--accent); font: inherit; }
+  .lede { margin: 0; color: var(--dim); }
+  .lede code { color: #9a7b3f; font: inherit; }
+  .demo-shell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(520px, 40vw, 760px);
+    height: 100vh;
+  }
+  .preview-column { display: flex; min-width: 0; min-height: 0; overflow: hidden; padding: 20px 28px 24px; }
+  .preview-inner { width: 100%; max-width: min(1100px, calc((100vh - 190px) * 16 / 9)); margin: auto; }
+  .page-header { margin-bottom: 16px; }
   #mount { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: #050505; }
   #mount canvas { display: block; width: 100%; height: 100%; }
-  .controls { display: flex; align-items: center; gap: 12px; margin: 18px 0 0; flex-wrap: wrap; }
+  .controls { display: flex; align-items: center; gap: 12px; margin: 12px 0 0; flex-wrap: wrap; }
   button {
     appearance: none; border: 1px solid var(--line); background: var(--panel); color: var(--text);
     padding: 8px 14px; border-radius: 8px; font: inherit; cursor: pointer; transition: border-color .15s, color .15s;
   }
-  button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  button:hover:not(:disabled) { border-color: var(--accent); color: #8a6c32; }
   button:disabled { opacity: .45; cursor: default; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #1b1510; font-weight: 600; }
   button.primary:hover:not(:disabled) { color: #1b1510; filter: brightness(1.06); }
@@ -47,25 +57,85 @@
     background: linear-gradient(to right, rgba(224,200,150,.28) 0 var(--export-progress, 0%), var(--panel) var(--export-progress, 0%) 100%);
   }
   #export:disabled { opacity: 1; cursor: progress; }
-  #export[data-state="success"] { border-color: #27c9a5; color: #27c9a5; }
-  #export[data-state="error"] { border-color: #f43f72; color: #f43f72; }
-  .error { margin-top: 20px; padding: 14px 16px; border: 1px solid #6d2f2a; border-radius: 10px; background: #2a1815; color: #f0b8ae; font-size: 14px; }
+  #export[data-state="success"] { border-color: #27c9a5; color: #16856c; }
+  #export[data-state="error"] { border-color: #f43f72; color: #d92d62; }
+  .source-panel {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    border-left: 1px solid #26323d;
+    background: #111820;
+    color: #d7e0ea;
+  }
+  .source-toolbar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-bottom: 1px solid #26323d;
+    background: #0b1117;
+    font: 13px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+  #scene-source {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+    padding: 16px;
+    overflow: auto;
+    font: 12.5px/1.6 ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    tab-size: 2;
+  }
+  #scene-source code { font: inherit; }
+  @media (max-width: 1599px) {
+    .readout { display: none; }
+  }
+  @media (max-width: 1100px) {
+    body { overflow: auto; }
+    main { height: auto; }
+    .demo-shell { display: block; height: auto; }
+    .preview-column { display: block; overflow: visible; padding: 28px 20px; }
+    .preview-inner { max-width: 980px; margin: 0 auto; }
+    .source-panel { height: 520px; margin: 0 20px 32px; border: 1px solid #26323d; border-radius: 10px; }
+  }
+  @media (max-width: 640px) {
+    .preview-column { padding: 24px 16px; }
+    .source-panel { height: 420px; margin: 0 16px 28px; }
+    .readout { min-width: 0; }
+  }
 </style>
 </head>
 <body>
 <main>
-  <h1>Ticktoon</h1>
-  <p class="lede">Video engine for AI authors</p>
+  <div class="demo-shell">
+    <section class="preview-column" aria-label="Video preview">
+      <div class="preview-inner">
+        <header class="page-header">
+          <h1>Ticktoon</h1>
+          <p class="lede">Video engine for AI authors · preview, inspect, and export in the browser</p>
+        </header>
 
-  <div id="mount"></div>
+        <div id="mount"></div>
 
-  <div class="controls">
-    <button id="play" class="primary">Play</button>
-    <button id="prev" title="Previous frame">‹ Frame</button>
-    <button id="next" title="Next frame">Frame ›</button>
-    <input id="scrub" type="range" min="0" value="0" />
-    <span class="readout" id="readout"></span>
-    <button id="export">Export MP4</button>
+        <div class="controls">
+          <button id="play" class="primary">Play</button>
+          <button id="prev" title="Previous frame">‹ Frame</button>
+          <button id="next" title="Next frame">Frame ›</button>
+          <input id="scrub" type="range" min="0" value="0" />
+          <span class="readout" id="readout"></span>
+          <button id="export">Export MP4</button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="source-panel" aria-label="Scene source code">
+      <div class="source-toolbar">
+        <span>Scene code</span>
+      </div>
+      <pre id="scene-source"><code id="scene-code"></code></pre>
+    </aside>
   </div>
 </main>
 <script type="module" src="/src/main.ts"></script>

@@ -2,14 +2,6 @@ import type { Composition } from 'ticktoon';
 import logoUrl from './assets/ticktoon_logo.png';
 import fontUrl from './assets/DingTalk-JinBuTi.woff2';
 
-const FONT_NAME = 'DingTalk-JinBuTi';
-
-const FONT = { type: 'font', name: 'DingTalk-JinBuTi', src: fontUrl } as const;
-
-const LOGO = { type: 'image', name: 'logo', src: logoUrl } as const;
-
-const EASE = 'const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);';
-
 /** Three contiguous scenes: title, chart, and clock outro. */
 export const composition: Composition = {
   version: '1.0',
@@ -23,9 +15,12 @@ export const composition: Composition = {
       duration: 2,
       background: '#17130F',
       seed: 42,
-      resources: [LOGO, FONT],
+      resources: [
+        { type: 'image', name: 'logo', src: logoUrl },
+        { type: 'font', name: 'DingTalk-JinBuTi', src: fontUrl },
+      ],
       code: `
-        ${EASE}
+        const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
         const logo = api.img('logo');
         const appear = ease(api.t / 0.7);
         const rise = (1 - appear) * 24;
@@ -40,7 +35,7 @@ export const composition: Composition = {
         const line = ease((api.t - 0.35) / 0.7);
         ctx.globalAlpha = line;
         ctx.fillStyle = '#E0C896';
-        ctx.font = '34px ${FONT_NAME}';
+        ctx.font = '34px DingTalk-JinBuTi';
         ctx.textAlign = 'center';
         ctx.fillText('Videos are scripts', api.W / 2, api.H * 0.68 + (1 - line) * 16);
 
@@ -53,9 +48,9 @@ export const composition: Composition = {
       duration: 1.4,
       background: '#F4EFE6',
       seed: 42,
-      resources: [FONT],
+      resources: [{ type: 'font', name: 'DingTalk-JinBuTi', src: fontUrl }],
       code: `
-        ${EASE}
+        const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
         const values = [0.38, 0.62, 0.5, 0.84];
         const colors = ['#08A9E6', '#27C9A5', '#F2B84B', '#F43F72'];
         const barWidth = 120;
@@ -78,7 +73,7 @@ export const composition: Composition = {
         ctx.stroke();
 
         ctx.fillStyle = '#6b6255';
-        ctx.font = '26px ${FONT_NAME}';
+        ctx.font = '26px DingTalk-JinBuTi';
         ctx.textAlign = 'center';
         for (let i = 0; i < values.length; i += 1) {
           ctx.fillText(String(Math.round(values[i] * 100)), barX(i) + barWidth / 2, 604);
@@ -86,7 +81,7 @@ export const composition: Composition = {
         ctx.textAlign = 'left';
 
         ctx.fillStyle = '#263238';
-        ctx.font = '34px ${FONT_NAME}';
+        ctx.font = '34px DingTalk-JinBuTi';
         ctx.fillText('Every frame, computed by the same function', 150, 96);
       `,
     },
@@ -95,9 +90,9 @@ export const composition: Composition = {
       duration: 2.6,
       background: '#17130F',
       seed: 42,
-      resources: [FONT],
+      resources: [{ type: 'font', name: 'DingTalk-JinBuTi', src: fontUrl }],
       code: `
-        ${EASE}
+        const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
         const cx = api.W / 2;
         const cy = 274;
         const clockIn = ease(api.t / 0.55);
@@ -149,7 +144,7 @@ export const composition: Composition = {
         const titleY = 526 + (1 - titleIn) * 12;
         ctx.globalAlpha = titleIn;
         ctx.fillStyle = '#F4EFE6';
-        ctx.font = '64px ${FONT_NAME}';
+        ctx.font = '64px DingTalk-JinBuTi';
         ctx.textAlign = 'left';
 
         const prefix = 'tick(';
@@ -179,7 +174,7 @@ export const composition: Composition = {
         const copyIn = ease((api.t - 0.55) / 0.65);
         ctx.globalAlpha = copyIn;
         ctx.fillStyle = '#B9B0A2';
-        ctx.font = '28px ${FONT_NAME}';
+        ctx.font = '28px DingTalk-JinBuTi';
         ctx.textAlign = 'center';
         ctx.fillText('Preview and export call the same function', api.W / 2, 592 + (1 - copyIn) * 10);
         ctx.globalAlpha = 1;

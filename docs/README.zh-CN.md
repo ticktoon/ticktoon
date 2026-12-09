@@ -23,13 +23,13 @@
 
 适合代码视频，也适合需要逐帧控制画面、预览与导出共用同一渲染路径的浏览器应用。
 
-风格包、配音、字幕和完整的 AI 创作工作流位于姊妹仓 [`ticktoon-skill`](https://github.com/ticktoon/ticktoon-skill)。
+<p align="center">
+  <a href="https://ticktoon.github.io/ticktoon/examples/"><img alt="打开在线体验" src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E4%BD%93%E9%AA%8C-%E7%AB%8B%E5%8D%B3%E6%89%93%E5%BC%80-27C9A5?style=for-the-badge&amp;logo=googlechrome&amp;logoColor=white" height="32"></a>
+</p>
 
-**演示** —— 播放、逐帧检查与浏览器内导出：
+**示例** —— 播放、逐帧检查、导出 MP4，并直接查看完整场景代码（[examples 源码](https://github.com/ticktoon/ticktoon/tree/main/examples)）：
 
-![Ticktoon 演示：播放、逐帧与导出操作](https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon-demo.gif)
-
-**[在线体验](https://ticktoon.github.io/ticktoon/examples/)** · [examples 源码](https://github.com/ticktoon/ticktoon/tree/main/examples) —— 包含完整 composition、播放控制、逐帧检查和浏览器内 MP4 导出实现。
+![Ticktoon 示例：视频预览、播放控制与场景源码](https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/example_snapshot.jpg)
 
 ## 核心优势
 
@@ -50,7 +50,9 @@
 - **引擎使用与安装：** [中文](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.zh-CN.md) · [English](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.md)
 - **场景编写：** [中文](https://github.com/ticktoon/ticktoon/blob/main/docs/scene.zh-CN.md) · [English](https://github.com/ticktoon/ticktoon/blob/main/docs/scene.md)
 
-**Ticktoon 是稳定的 Canvas 渲染内核。** 内容协议 **v1.0** 及公共 API 兼容契约已冻结，详见[协议与预览接入](https://github.com/ticktoon/ticktoon/blob/main/docs/spec/v1.0.zh-CN.md)（[English](https://github.com/ticktoon/ticktoon/blob/main/docs/spec/v1.0.md)）；功能演进与 AI 工作流工具在 [`ticktoon-skill`](https://github.com/ticktoon/ticktoon-skill)。
+**Ticktoon 是稳定的 Canvas 渲染内核。** 内容协议 **v1.0** 及公共 API 兼容契约已冻结，详见[协议与预览接入](https://github.com/ticktoon/ticktoon/blob/main/docs/spec/v1.0.zh-CN.md)（[English](https://github.com/ticktoon/ticktoon/blob/main/docs/spec/v1.0.md)）。
+
+风格包、配音、字幕和完整的 AI 创作工作流位于姊妹仓 [ticktoon-skill](https://github.com/ticktoon/ticktoon-skill)。
 
 ## 许可证
 
