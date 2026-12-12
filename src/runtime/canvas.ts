@@ -12,7 +12,7 @@ export const defaultCanvasFactory: CanvasFactory = (width, height) => {
 
 type ResettableContext = CanvasRenderingContext2D & { reset?: () => void };
 
-/** Clear pixels and drawing state, including an unbalanced scene save() stack where supported. */
+/** Clear pixels and drawing state, including an unbalanced save() stack where supported. */
 export function resetCanvas(ctx: CanvasRenderingContext2D): void {
   const resettable = ctx as ResettableContext;
   if (typeof resettable.reset === 'function') {

@@ -8,7 +8,7 @@ interface VideoEntry {
 }
 
 /**
- * Browser video I/O and seek scheduling. One element per source file; a scene
+ * Browser video I/O and seek scheduling. One element per source file; film code
  * reads its frame through api.video() and decides placement and masking.
  */
 export class PreviewVideoMixer {
@@ -70,8 +70,8 @@ export class PreviewVideoMixer {
    *
    * A seek drops readyState to HAVE_METADATA until the frame lands, so a low
    * readyState during a seek means "wait", not "skip". Skipping it lets a
-   * capture snapshot the scene before its video frames exist, which renders
-   * video-backed scenes as flat fills on the first capture after a seek.
+   * capture snapshot the film before its video frames exist, which renders
+   * video-backed frames as flat fills on the first capture after a seek.
    */
   async settle(time: number): Promise<void> {
     if (this.disposed) return;
@@ -104,7 +104,7 @@ export class PreviewVideoMixer {
     this.entries.length = 0;
   }
 
-  /** Windows never overlap across scenes, so one source has at most one active binding. */
+  /** Video windows never overlap, so one source has at most one active binding. */
   private bindingAt(src: string, time: number): VideoResourceBinding | null {
     for (const entry of this.entries) {
       const { binding } = entry;

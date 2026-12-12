@@ -18,8 +18,8 @@ export interface ThreeCamera {
 /**
  * Host contract, deliberately independent of a specific Three package version.
  *
- * One renderer serves a whole composition, so everything below is shared state:
- * a property assigned by one scene stays assigned for every later scene.
+ * One renderer serves the whole film, so everything below is shared state:
+ * a property assigned by one film stays assigned for every later frame.
  */
 export interface ThreeRenderer {
   readonly domElement: HTMLCanvasElement;
@@ -34,7 +34,7 @@ export interface ThreeRenderer {
     autoUpdate: boolean;
     needsUpdate: boolean;
   };
-  /** Per-frame render counters; useful for judging the cost of a scene. */
+  /** Per-frame render counters; useful for judging the cost of a frame. */
   info: {
     render: { frame: number; calls: number; triangles: number; points: number; lines: number };
     memory: { geometries: number; textures: number };
@@ -61,7 +61,7 @@ export interface ThreeRenderer {
   forceContextLoss(): void;
 }
 
-/** The Three core namespace handed to a scene. Addons are not included. */
+/** The Three core namespace handed to film code. Addons are not included. */
 export interface ThreeModule {
   Scene: new () => ThreeScene;
   PerspectiveCamera: new (fov: number, aspect: number, near: number, far: number) => ThreeCamera;
@@ -79,7 +79,7 @@ export interface ThreeLayerRect {
 }
 
 export interface ThreeLayerOptions {
-  /** Destination rectangle in logical scene coordinates. Defaults to the full scene. */
+  /** Destination rectangle in logical film coordinates. Defaults to the whole frame. */
   rect?: ThreeLayerRect;
   /** Vertical field of view in degrees. */
   fov?: number;
@@ -108,9 +108,9 @@ export interface ThreeLayerHost {
 }
 
 /**
- * A 3D rectangle inside a Canvas scene. Every layer owns its camera and aspect
- * ratio, but all layers of a composition share one WebGL context through
- * viewport and scissor, so a scene can place several independent 3D views.
+ * A 3D rectangle inside a frame. Every layer owns its camera and aspect
+ * ratio, but all layers of a film share one WebGL context through
+ * viewport and scissor, so one frame can place several independent 3D views.
  */
 export function createThreeLayer(host: ThreeLayerHost, options: ThreeLayerOptions = {}): ThreeLayer {
   return new Layer(host, options);

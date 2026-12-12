@@ -28,7 +28,7 @@ export interface Mp4EncoderOptions {
     sampleRate: number;
     channelCount: number;
   } | null;
-  /** Composition duration in microseconds, used to reserve faststart index space. */
+  /** Film duration in microseconds, used to reserve faststart index space. */
   duration: number;
 }
 
