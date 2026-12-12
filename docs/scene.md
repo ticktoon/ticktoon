@@ -14,7 +14,7 @@ ctx.fillRect(0, 0, api.W, api.H);
 ```
 
 - Two parameters: `ctx` (Canvas 2D) and `api`.
-- No return value. Returning a Promise throws — frames must be synchronous.
+- Returning a function makes it the draw function for every later frame (see §5). Returning a Promise throws, because frames must be synchronous.
 - The canvas is cleared and the `background` filled before your code runs, and `ctx` is wrapped in `save()` / `restore()`.
 - Nothing persists between frames. Every frame is a full redraw from `api.t`.
 
@@ -74,6 +74,7 @@ return (ctx, api) => {           // draw: runs every frame
 - `api.three({ rect })` returns a layer with its own scene and camera. The camera aspect comes from the rect, so a 3D panel composes like any other element — no manual camera offset.
 - `draw(ctx)` renders the layer and composites it right there, in paint order. Whatever you draw before it stays underneath; whatever you draw after it lands on top.
 - One composition still owns one `WebGLRenderer`. Layers use viewport and scissor inside it, so ten 3D panels cost one WebGL context, not ten.
+- `api.renderer` is that renderer. Tone mapping, shadow maps and pixel ratio are set there and stay set: one composition, one renderer, shared by every layer and every scene.
 - `rect` defaults to the full scene. A full-scene layer with `background: 'transparent'` is how a 3D background sits under 2D content.
 - Declare `needs: ['three']` on the scene. Without it `api.THREE` is `undefined` and `api.three()` throws.
 

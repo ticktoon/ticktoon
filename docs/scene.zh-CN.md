@@ -14,7 +14,7 @@ ctx.fillRect(0, 0, api.W, api.H);
 ```
 
 - 两个参数：`ctx`（Canvas 2D）和 `api`。
-- 无返回值。返回 Promise 会抛错——帧计算必须同步。
+- 返回一个函数，它就成为之后每一帧的绘制函数（见第 5 节）。返回 Promise 会抛错——帧计算必须同步。
 - 你的代码执行前，画布已被清空并填充 `background`；`ctx` 外层有 `save()` / `restore()`。
 - 帧与帧之间不保留任何状态。每帧都是从 `api.t` 出发的全量重绘。
 
@@ -74,6 +74,7 @@ return (ctx, api) => {           // draw：每帧执行
 - `api.three({ rect })` 返回一个带自己 scene 和 camera 的图层。相机宽高比来自 rect，所以 3D 面板像普通元素一样参与构图，不需要手动偏相机。
 - `draw(ctx)` 就地渲染并按画序合成。在它之前画的在下面，在它之后画的在上面。
 - 一个 composition 仍然只有一个 `WebGLRenderer`。各图层通过 viewport 和 scissor 复用它，十个 3D 面板也只占一个 WebGL 上下文。
+- `api.renderer` 就是这台 renderer。调色、阴影、像素比在那里设，设了就一直在：一份 composition 一台 renderer，所有图层、所有场景共用。
 - `rect` 缺省为整个场景。全幅图层加 `background: 'transparent'`，就是「3D 背景在 2D 内容之下」。
 - 场景上要声明 `needs: ['three']`。没有它，`api.THREE` 是 `undefined`，`api.three()` 直接抛错。
 

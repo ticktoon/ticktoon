@@ -15,15 +15,45 @@ export interface ThreeCamera {
   lookAt(x: number, y: number, z: number): void;
 }
 
+/**
+ * Host contract, deliberately independent of a specific Three package version.
+ *
+ * One renderer serves a whole composition, so everything below is shared state:
+ * a property assigned by one scene stays assigned for every later scene.
+ */
 export interface ThreeRenderer {
   readonly domElement: HTMLCanvasElement;
+  /** Three's tone mapping enum, e.g. THREE.ACESFilmicToneMapping. */
+  toneMapping: number;
+  toneMappingExposure: number;
+  autoClear: boolean;
+  shadowMap: {
+    enabled: boolean;
+    /** Three's shadow map type enum: BasicShadowMap, PCFShadowMap, PCFSoftShadowMap, VSMShadowMap. */
+    type: number;
+    autoUpdate: boolean;
+    needsUpdate: boolean;
+  };
+  /** Per-frame render counters; useful for judging the cost of a scene. */
+  info: {
+    render: { frame: number; calls: number; triangles: number; points: number; lines: number };
+    memory: { geometries: number; textures: number };
+  };
+  capabilities: {
+    isWebGL2?: boolean;
+    maxTextureSize: number;
+    getMaxAnisotropy(): number;
+  };
   setPixelRatio(value: number): void;
+  getPixelRatio(): number;
   setSize(width: number, height: number, updateStyle?: boolean): void;
   /** WebGL viewport/scissor coordinates use CSS pixels with a bottom-left origin. */
   setViewport(x: number, y: number, width: number, height: number): void;
   setScissor(x: number, y: number, width: number, height: number): void;
   setScissorTest(enabled: boolean): void;
   setClearColor(color: number, alpha: number): void;
+  /** Redirects output; pass null to draw to the canvas again after a multi-pass sequence. */
+  setRenderTarget(target: unknown, activeCubeFace?: number, activeMipmapLevel?: number): void;
   outputColorSpace: unknown;
   compile(scene: ThreeScene, camera: ThreeCamera): void;
   render(scene: ThreeScene, camera: ThreeCamera): void;
@@ -31,7 +61,7 @@ export interface ThreeRenderer {
   forceContextLoss(): void;
 }
 
-/** Host contract, deliberately independent of a specific Three package version. */
+/** The Three core namespace handed to a scene. Addons are not included. */
 export interface ThreeModule {
   Scene: new () => ThreeScene;
   PerspectiveCamera: new (fov: number, aspect: number, near: number, far: number) => ThreeCamera;

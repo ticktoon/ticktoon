@@ -31,6 +31,16 @@ Ticktoon is suited to code-authored video and browser applications that need fra
 
 ![Ticktoon examples showing video preview, playback controls, and scene source code](https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/example_snapshot.jpg)
 
+## What you can build with it
+
+**A frame is a canvas drawn by a function of time.** A scene is code, and that code is a function that only knows time: hand it a `t`, it paints that one frame onto the canvas and returns. Watch a finished film slowly enough and it is just a series of `t` values asked one after another. No keyframes, no timeline object — `Math.sin(t)` is the animation.
+
+**Need depth? Add a 3D layer.** Some shots want real 3D. Add a three.js layer: build it once in setup — geometry, camera, lights — then every frame takes the same `t` and composites that layer onto the canvas as a rectangle, under or over the 2D work. Setup runs once; frames only draw. Tone mapping, shadows and pixel ratio are set on the shared renderer directly.
+
+**Let Blender make what goes in it.** Model it, paint the textures, export a `.glb`. Register the file by name in the storyboard's `resources`. Scene code reads the bytes once at setup, parses them into meshes and textures, and puts them in the three.js scene. Frames still take `t`.
+
+**Same shape at every level** — a `t` and a canvas; a 3D layer if the shot needs depth; assets from Blender if the 3D needs them. Adding layers never changes the contract: given a `t`, paint one frame.
+
 ## Key advantages
 
 - **Lightweight** — no external FFmpeg or platform-specific compositor binaries; a browser with Canvas and WebCodecs is enough.
@@ -50,7 +60,7 @@ Ticktoon is suited to code-authored video and browser applications that need fra
 - **Engine usage and installation:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.zh-CN.md)
 - **Writing scene code:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/scene.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/scene.zh-CN.md)
 
-**Ticktoon is a stable Canvas rendering core.** Content protocol **v1.0** and its public API compatibility contract are frozen. See [protocol and preview integration](https://github.com/ticktoon/ticktoon/blob/main/docs/spec/v1.0.md) ([简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/spec/v1.0.zh-CN.md));
+**Ticktoon is a stable Canvas rendering core.** The content protocol stays at **v1.0** and is checked at load time. The engine API follows semver: additions ship in minor releases, and a change that alters an existing return type only ships as a major. See [protocol and preview integration](https://github.com/ticktoon/ticktoon/blob/main/docs/spec/v1.0.md) ([简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/spec/v1.0.zh-CN.md));
 
 Style packages, voice-over, captions, and the complete AI production workflow live in the sibling [ticktoon-skill](https://github.com/ticktoon/ticktoon-skill).
 
