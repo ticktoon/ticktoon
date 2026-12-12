@@ -53,7 +53,8 @@
   },
   "scripts": {
     "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.json && node scripts/build-browser.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.preview.json"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.preview.json",
+    "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {
     "@mediabunny/aac-encoder": "1.65.2",

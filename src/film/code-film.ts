@@ -56,6 +56,15 @@ export interface FilmApi {
   video(name: string): CanvasImageSource | null;
   /** Offscreen 2D surface in film coordinates. Cached by size and reused across frames. */
   canvas(width: number, height: number): FilmCanvas;
+  /**
+   * A value built once and reused for every later frame.
+   *
+   * This is the only place a film may build something expensive — a parsed
+   * table, a prepared path, a closure over a draw function. It is not state:
+   * the value depends on `key` alone, never on what frame ran before, so a
+   * cold frame 900 builds exactly what a warm one would.
+   */
+  cache<T>(key: string, create: () => T): T;
   /** Host-injected Three module, undefined unless the film declares needs: ['three']. */
   readonly THREE: ThreeModule | undefined;
   /** The film's WebGL renderer, undefined unless needs: ['three']. Shared by every 3D layer. */
@@ -130,6 +139,7 @@ export class CodeFilm {
   private readonly videoFrames: VideoFrameSources;
   private readonly audio: FilmAudioSink;
   private readonly canvases = new Map<string, FilmCanvas>();
+  private readonly values = new Map<string, unknown>();
   private readonly layers = new Map<string, ThreeLayer>();
   private preparing: Promise<void> | null = null;
   private prepared = false;
@@ -244,6 +254,7 @@ export class CodeFilm {
       surface.canvas.height = 1;
     }
     this.canvases.clear();
+    this.values.clear();
     this.resources.dispose();
     if (this.ownsPool) this.pool.dispose();
     this.canvas.width = 1;
@@ -265,6 +276,7 @@ export class CodeFilm {
       data: (name: string) => this.resources.data(name),
       video: (name: string) => this.videoFrame(name, t),
       canvas: (width: number, height: number) => this.surface(width, height),
+      cache: <T,>(key: string, create: () => T): T => this.cached(key, create),
       THREE: this.threeModule,
       renderer: this.renderer,
       three: (key: string, options?: ThreeLayerOptions) => this.layer(key, options),
@@ -272,9 +284,16 @@ export class CodeFilm {
     return Object.freeze(api);
   }
 
+  /** Builds a value on first use and keeps it; the key alone decides identity. */
+  private cached<T>(key: string, create: () => T): T {
+    if (this.values.has(key)) return this.values.get(key) as T;
+    const value = create();
+    this.values.set(key, value);
+    return value;
+  }
+
   /** One offscreen surface per logical size, kept for the film's lifetime. */
-  private surface(width: number, height: number): FilmCanvas {
-    const w = Math.max(1, Math.round(width));
+  private surface(width: number, height: number): FilmCanvas {    const w = Math.max(1, Math.round(width));
     const h = Math.max(1, Math.round(height));
     const key = `${w}x${h}`;
     const cached = this.canvases.get(key);
