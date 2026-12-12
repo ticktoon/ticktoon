@@ -1,11 +1,11 @@
-import type { ClipResource } from '../protocol.js';
+import type { FilmResource } from '../protocol.js';
 import { asTicktoonError } from './errors.js';
 
-export type ImageLoader = (resource: ClipResource) => Promise<CanvasImageSource>;
-export type FontLoader = (resource: ClipResource) => Promise<FontFace>;
-export type DataLoader = (resource: ClipResource) => Promise<Uint8Array>;
+export type ImageLoader = (resource: FilmResource) => Promise<CanvasImageSource>;
+export type FontLoader = (resource: FilmResource) => Promise<FontFace>;
+export type DataLoader = (resource: FilmResource) => Promise<Uint8Array>;
 
-async function defaultImageLoader(resource: ClipResource): Promise<HTMLImageElement> {
+async function defaultImageLoader(resource: FilmResource): Promise<HTMLImageElement> {
   if (typeof Image === 'undefined') throw new Error('Image loading requires a browser host');
   const image = new Image();
   image.crossOrigin = 'anonymous';
@@ -30,7 +30,7 @@ export function fontBytes(font: FontFace): number {
  * byte length is the only cheap size signal we have, and it avoids a second
  * download of the same file.
  */
-async function defaultFontLoader(resource: ClipResource): Promise<FontFace> {
+async function defaultFontLoader(resource: FilmResource): Promise<FontFace> {
   if (typeof FontFace === 'undefined' || typeof document === 'undefined') {
     throw new Error('Font loading requires a browser host');
   }
@@ -46,10 +46,10 @@ async function defaultFontLoader(resource: ClipResource): Promise<FontFace> {
 
 /**
  * Data resources are fetched as raw bytes with no parsing: the engine does not
- * know whether the file is JSON, CSV, a GLB or an HDR. Scene code interprets the
+ * know whether the file is JSON, CSV, a GLB or an HDR. Film code interprets the
  * bytes, so the engine stays format-agnostic and deterministic (no per-frame IO).
  */
-async function defaultDataLoader(resource: ClipResource): Promise<Uint8Array> {
+async function defaultDataLoader(resource: FilmResource): Promise<Uint8Array> {
   const response = await fetch(resource.src);
   if (!response.ok) throw new Error(`Data fetch failed: HTTP ${response.status}`);
   return new Uint8Array(await response.arrayBuffer());
@@ -79,10 +79,10 @@ export interface ResourcePoolStats {
 }
 
 /**
- * Composition-wide cache of loaded media, keyed by source rather than by name.
- * Nothing loads until a scene is prepared, and a later scene naming the same
- * source reuses the decoded result. Entries live until the pool is disposed:
- * the cache never evicts, because a scrubbed timeline can return to any scene.
+ * Film-wide cache of loaded media, keyed by source rather than by name.
+ * Nothing loads until the film is prepared; every declaration of one source
+ * shares the decoded result. Entries live until the pool is disposed: the cache
+ * never evicts, because a scrubbed timeline can jump to any frame.
  */
 export class ResourcePool {
   private readonly imagesBySrc = new Map<string, Entry>();
@@ -100,8 +100,8 @@ export class ResourcePool {
   }
 
   /** Idempotent per source; concurrent callers share one load. Video is not loaded here. */
-  acquire(resource: ClipResource, sceneId: string): Promise<void> {
-    if (this.disposed) return Promise.reject(new Error(`Resource pool is disposed (scene ${sceneId})`));
+  acquire(resource: FilmResource): Promise<void> {
+    if (this.disposed) return Promise.reject(new Error('Resource pool is disposed'));
     if (resource.type === 'video') return Promise.resolve();
     const table = this.tableFor(resource.type);
     const existing = table.get(resource.src);
@@ -138,7 +138,6 @@ export class ResourcePool {
     entry.promise = load().catch((error) => {
       table.delete(resource.src);
       throw asTicktoonError(error, `${this.labelFor(resource.type)} load failed`, {
-        sceneId,
         resourceId: resource.name,
       });
     });
@@ -189,13 +188,13 @@ export class ResourcePool {
     this.dataBySrc.clear();
   }
 
-  private tableFor(type: ClipResource['type']): Map<string, Entry> {
+  private tableFor(type: FilmResource['type']): Map<string, Entry> {
     if (type === 'image') return this.imagesBySrc;
     if (type === 'data') return this.dataBySrc;
     return this.fontsBySrc;
   }
 
-  private labelFor(type: ClipResource['type']): string {
+  private labelFor(type: FilmResource['type']): string {
     if (type === 'image') return 'Image';
     if (type === 'data') return 'Data';
     return 'Font';

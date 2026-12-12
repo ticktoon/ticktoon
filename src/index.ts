@@ -1,6 +1,7 @@
 export * from './protocol.js';
-export { CanvasCompositor } from './compositor/canvas-compositor.js';
-export type { CanvasCompositorOptions, PrepareOptions } from './compositor/canvas-compositor.js';
+export { Player } from './player.js';
+export type { PlayerOptions } from './player.js';
+export { CodeFilm, silentAudioSink } from './film/code-film.js';
+export type { CodeFilmOptions, FilmApi, FilmAudioSink, FilmCanvas } from './film/code-film.js';
 export { videoResourceFrameKey } from './runtime/video-frames.js';
 export type { VideoFrameSource, VideoFrameSources } from './runtime/video-frames.js';
-export type { SceneCanvas } from './clip/code-clip.js';

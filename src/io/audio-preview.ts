@@ -1,4 +1,4 @@
-import type { RuntimeAudioEvent, RuntimeComposition } from '../protocol.js';
+import type { RuntimeAudioEvent, RuntimeFilm } from '../protocol.js';
 import { asTicktoonError } from '../runtime/errors.js';
 import { audioGain } from './media/audio-gain.js';
 
@@ -27,9 +27,9 @@ export class PreviewAudioMixer {
   private readonly onPlaybackError: (error: unknown) => void;
   private disposed = false;
 
-  constructor(composition: RuntimeComposition, onPlaybackError: (error: unknown) => void = () => {}) {
+  constructor(film: RuntimeFilm, onPlaybackError: (error: unknown) => void = () => {}) {
     this.onPlaybackError = onPlaybackError;
-    this.events = composition.audio;
+    this.events = film.audio;
     for (const src of new Set(this.events.map((event) => event.src))) {
       const element = document.createElement('audio');
       element.preload = 'auto';

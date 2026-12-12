@@ -1,7 +1,7 @@
-import { CanvasCompositor } from 'ticktoon';
-import { exportComposition } from 'ticktoon/io';
-import { composition } from './scenes';
-import scenesSource from './scenes.ts?raw';
+import { Player } from 'ticktoon';
+import { exportFilm } from 'ticktoon/io';
+import { film } from './film';
+import filmSource from './film.ts?raw';
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const node = document.getElementById(id);
@@ -17,32 +17,25 @@ const scrub = $<HTMLInputElement>('scrub');
 const readout = $('readout');
 const exportButton = $<HTMLButtonElement>('export');
 const sceneCode = $<HTMLElement>('scene-code');
-sceneCode.textContent = scenesSource;
+sceneCode.textContent = filmSource;
 
-const { duration } = composition;
-const fps = composition.fps ?? 30;
-mount.style.aspectRatio = `${composition.width} / ${composition.height}`;
+const { duration, fps } = film;
+const totalFrames = Math.round(duration * (fps ?? 30));
+mount.style.aspectRatio = `${film.width} / ${film.height}`;
 
-const compositor = new CanvasCompositor(composition);
-await compositor.ready;
-mount.append(compositor.canvas);
+const player = new Player(film);
+await player.ready;
+mount.append(player.canvas);
 
 const state = { time: 0, playing: false, scrubbing: false, last: performance.now() };
 scrub.max = String(duration);
-scrub.step = String(1 / fps);
+scrub.step = String(1 / (fps ?? 30));
 
 function paint(): void {
-  if (!compositor.isPrepared(state.time)) {
-    // Scenes load on first use; the previous frame stays on screen meanwhile.
-    void compositor.prepare(state.time, { prefetch: true }).then(paint).catch((error) => {
-      console.warn('demo', error);
-    });
-    return;
-  }
-  compositor.tick(state.time);
+  player.tickAt(state.time);
   if (!state.scrubbing) scrub.value = String(state.time);
-  const frame = Math.min(Math.floor(state.time * fps), Math.round(duration * fps) - 1);
-  readout.textContent = `${state.time.toFixed(2)} / ${duration.toFixed(2)} s · Frame ${frame}`;
+  const frame = player.frameAt(state.time);
+  readout.textContent = `${state.time.toFixed(2)} / ${duration.toFixed(2)} s · Frame ${frame} / ${totalFrames}`;
 }
 
 function setPlaying(playing: boolean): void {
@@ -77,13 +70,13 @@ scrub.addEventListener('input', () => {
 
 prevButton.addEventListener('click', () => {
   setPlaying(false);
-  state.time = Math.max(0, (Math.round(state.time * fps) - 1) / fps);
+  state.time = Math.max(0, (player.frameAt(state.time) - 1) / (fps ?? 30));
   paint();
 });
 
 nextButton.addEventListener('click', () => {
   setPlaying(false);
-  state.time = Math.min(duration, (Math.round(state.time * fps) + 1) / fps);
+  state.time = Math.min(duration, (player.frameAt(state.time) + 1) / (fps ?? 30));
   paint();
 });
 
@@ -126,7 +119,7 @@ exportButton.addEventListener('click', async () => {
     });
     exportButton.textContent = 'Exporting 0%';
     const started = performance.now();
-    const stream = await exportComposition(composition, {
+    const stream = await exportFilm(film, {
       onProgress: (value) => {
         const percent = Math.round(value * 100);
         exportButton.style.setProperty('--export-progress', `${percent}%`);

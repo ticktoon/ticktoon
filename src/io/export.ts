@@ -1,8 +1,8 @@
-import { CanvasCompositor, type VideoFrameSources } from '../compositor/canvas-compositor.js';
-import type { ThreeModule } from '../clip/three-layer.js';
-import type { RuntimeAudioEvent, RuntimeComposition } from '../protocol.js';
+import { Player } from '../player.js';
+import type { ThreeModule } from '../film/three-layer.js';
+import type { RuntimeAudioEvent, RuntimeFilm } from '../protocol.js';
 import { asTicktoonError, TicktoonError } from '../runtime/errors.js';
-import { validateComposition } from '../runtime/validate.js';
+import { validateFilm } from '../runtime/validate.js';
 import { AUDIO_CHANNEL_COUNT, AUDIO_SAMPLE_RATE, AudioEventSource, AudioFile } from './media/audio-source.js';
 import { createAudioMixer } from './media/audio-mixer.js';
 import { resolveAacEncoder, type AacEncoderBackend } from './aac-encoder.js';
@@ -36,15 +36,9 @@ export interface ExportOptions {
   onStorageBackend?: (backend: ExportStorageBackend) => void;
   onStorageFallback?: (reason: ExportStorageFallbackReason) => void;
   onProgress?: (progress: number) => void;
-  /** Synchronous scene composition timing; excludes media decode and encoding. */
-  onFrame?: (info: { time: number; drawMs: number }) => void;
+  /** Frame evaluation timing; excludes media decode and encoding. */
+  onFrame?: (info: { frame: number; time: number; drawMs: number }) => void;
   three?: ThreeModule;
-  /**
-   * Supersampling factor for the scene scratch canvas. Defaults to the largest
-   * factor that keeps that surface at or below 4K (2× for 1080p, 1× for 4K).
-   * Pass 1 for fast drafts.
-   */
-  renderScale?: number;
 }
 
 interface VideoEntry {
@@ -58,26 +52,27 @@ interface AudioEntry {
 }
 
 /**
- * Supersampling budget: the scratch surface may not exceed 4K pixel area, so an
- * export never allocates a canvas an order of magnitude larger than its output.
- * 1080p → 2×, 1440p → 1.5×, 4K → 1×.
+ * Renders one film to an MP4 stream.
+ *
+ * Frame `n` is drawn straight into the player's own surface and encoded from
+ * it: one canvas, no copy between drawing and encoding. Audio block `n` covers
+ * samples `[n × blockSize, (n+1) × blockSize)`, where `blockSize = sampleRate / fps`,
+ * so a frame boundary is always a sample boundary and the total sample count is
+ * exactly `frames × blockSize`.
  */
-const MAX_SCRATCH_PIXELS = 3840 * 2160;
-const MAX_EXPORT_RENDER_SCALE = 2;
-
-function exportRenderScale(width: number, height: number): number {
-  if (!(width > 0) || !(height > 0)) return 1;
-  const cap = Math.sqrt(MAX_SCRATCH_PIXELS / (width * height));
-  return Math.max(1, Math.min(MAX_EXPORT_RENDER_SCALE, cap));
-}
-
-/** Create one deterministic export session; no secondary timeline or sprite layer is involved. */
-export async function exportComposition(
+export async function exportFilm(
   input: unknown,
   options: ExportOptions = {},
 ): Promise<ReadableStream<Uint8Array>> {
-  const composition = validateComposition(input);
-  const bitrate = options.bitrate ?? defaultVideoBitrate(composition.width, composition.height, composition.fps);
+  const film = validateFilm(input);
+  if (film.background === 'transparent') {
+    throw new TicktoonError('An exported film must paint an opaque background');
+  }
+  const blockSize = AUDIO_SAMPLE_RATE / film.fps;
+  if (!Number.isInteger(blockSize)) {
+    throw new TicktoonError(`fps ${film.fps} does not divide ${AUDIO_SAMPLE_RATE} Hz into whole blocks`);
+  }
+  const bitrate = options.bitrate ?? defaultVideoBitrate(film.width, film.height, film.fps);
   if (!Number.isInteger(bitrate) || bitrate <= 0) throw new TicktoonError('Export bitrate must be a positive integer');
   const quantizer = options.quantizer === undefined
     ? (options.bitrate === undefined ? 20 : undefined)
@@ -85,7 +80,7 @@ export async function exportComposition(
   if (quantizer !== undefined && (!Number.isInteger(quantizer) || quantizer < 0)) {
     throw new TicktoonError('Export quantizer must be a non-negative integer');
   }
-  const hasAudio = composition.audio.length > 0;
+  const hasAudio = film.audio.length > 0;
   const audioEncoder = hasAudio ? await resolveAacEncoder({
     sampleRate: AUDIO_SAMPLE_RATE,
     channels: AUDIO_CHANNEL_COUNT,
@@ -97,30 +92,24 @@ export async function exportComposition(
   }
 
   const currentVideoFrames = new Map<string, CanvasImageSource>();
-  const videoSources: VideoFrameSources = {};
-  const compositor = new CanvasCompositor(composition, {
-    renderScale: options.renderScale ?? exportRenderScale(composition.width, composition.height),
-    ...(options.three ? { three: options.three } : {}),
+  const videoSources: Record<string, () => CanvasImageSource | null> = {};
+  const player = new Player(film, {
     videoSources,
+    ...(options.three ? { three: options.three } : {}),
   });
   const videos: VideoEntry[] = [];
   const audios: AudioEntry[] = [];
   const audioFiles: AudioFile[] = [];
-  const canvas = new OffscreenCanvas(composition.width, composition.height);
-  const context = canvas.getContext('2d', { alpha: false });
-  if (context == null) {
-    compositor.dispose();
-    throw new TicktoonError('Unable to create the export canvas');
-  }
   let encoder: Mp4Encoder | null = null;
+
   try {
-    await compositor.ready;
-    // One decoder per source file; scenes that reuse the same video share it.
+    await player.ready;
+    // One decoder per source file; every binding naming it shares the decoder.
     const videoSourcesBySrc = new Map<string, Mp4VideoSource>();
-    for (const binding of videoResourceBindings(composition)) {
+    for (const binding of videoResourceBindings(film)) {
       let source = videoSourcesBySrc.get(binding.src);
       if (!source) {
-        source = await loadVideo(binding.src, binding.sceneId);
+        source = await loadVideo(binding.src, binding.name);
         videoSourcesBySrc.set(binding.src, source);
       }
       videos.push({ binding, source });
@@ -128,7 +117,7 @@ export async function exportComposition(
     }
     // One decode per audio file, one reader per event.
     const audioFilesBySrc = new Map<string, AudioFile>();
-    for (const data of composition.audio) {
+    for (const data of film.audio) {
       let file = audioFilesBySrc.get(data.src);
       if (!file) {
         file = new AudioFile(data.src);
@@ -146,11 +135,11 @@ export async function exportComposition(
         });
       }
     }
-    encoder = await createMp4Encoder(canvas, {
+    encoder = await createMp4Encoder(player.canvas, {
       video: {
-        width: composition.width,
-        height: composition.height,
-        fps: composition.fps,
+        width: film.width,
+        height: film.height,
+        fps: film.fps,
         codec: options.videoCodec ?? 'avc',
         ...(options.videoCodec ? { fullCodecString: options.videoCodec } : {}),
         bitrate,
@@ -168,14 +157,14 @@ export async function exportComposition(
         sampleRate: AUDIO_SAMPLE_RATE,
         channelCount: AUDIO_CHANNEL_COUNT,
       } : null,
-      duration: composition.duration * 1e6,
+      duration: film.duration * 1e6,
     });
     options.onStorageBackend?.(encoder.storageBackend);
     if (encoder.storageFallbackReason != null) {
       options.onStorageFallback?.(encoder.storageFallbackReason);
     }
   } catch (error) {
-    await cleanup(compositor, videos, audioFiles, encoder);
+    await cleanup(player, videos, audioFiles, encoder);
     throw error;
   }
 
@@ -187,18 +176,16 @@ export async function exportComposition(
   const dispose = async () => {
     if (cleaned) return;
     cleaned = true;
-    canvas.width = 1;
-    canvas.height = 1;
-    await cleanup(compositor, videos, audioFiles, outputEncoder);
+    await cleanup(player, videos, audioFiles, outputEncoder);
   };
   const run = () => renderFrames({
-    composition,
-    compositor,
-    context,
+    film,
+    player,
     videos,
     audios,
     currentVideoFrames,
     encoder: outputEncoder,
+    blockSize,
     options,
     isCancelled: () => cancelled,
   });
@@ -232,57 +219,48 @@ export async function exportComposition(
 }
 
 async function renderFrames(args: {
-  composition: RuntimeComposition;
-  compositor: CanvasCompositor;
-  context: OffscreenCanvasRenderingContext2D;
+  film: RuntimeFilm;
+  player: Player;
   videos: VideoEntry[];
   audios: AudioEntry[];
   currentVideoFrames: Map<string, CanvasImageSource>;
   encoder: Mp4Encoder;
+  blockSize: number;
   options: ExportOptions;
   isCancelled: () => boolean;
 }): Promise<void> {
   const {
-    composition, compositor, context, videos, audios, currentVideoFrames, encoder, options, isCancelled,
+    film, player, videos, audios, currentVideoFrames, encoder, blockSize, options, isCancelled,
   } = args;
-  const frameDuration = Math.round(1e6 / composition.fps);
-  const durationUs = composition.duration * 1e6;
+  const frameDuration = Math.round(1e6 / film.fps);
   const mixAudio = createAudioMixer();
-  let previousTimeUs = 0;
   let lastProgressAt = 0;
   options.onProgress?.(0);
 
-  for (let timeUs = 0; timeUs < durationUs; timeUs += frameDuration) {
+  for (let frame = 0; frame < film.totalFrames; frame += 1) {
     if (isCancelled()) throw new TicktoonError('Export was cancelled');
-    const time = timeUs / 1e6;
+    const timeUs = frame * frameDuration;
+    const time = frame / film.fps;
 
-    context.fillStyle = '#000';
-    context.fillRect(0, 0, composition.width, composition.height);
     currentVideoFrames.clear();
     for (const entry of videos) {
-      if (!isActive(entry.binding, timeUs)) continue;
-      const sourceTime = entry.binding.sourceStart * 1e6 + timeUs - entry.binding.start * 1e6;
-      const frame = await entry.source.getFrame(sourceTime);
-      if (frame) currentVideoFrames.set(entry.binding.sourceKey, frame);
+      const sourceTime = entry.binding.sourceStart * 1e6 + timeUs;
+      const decoded = await entry.source.getFrame(sourceTime);
+      if (decoded) currentVideoFrames.set(entry.binding.sourceKey, decoded);
       if (isCancelled()) throw new TicktoonError('Export was cancelled');
     }
 
-    // Each scene loads on first use; the pool makes repeat visits free.
-    await compositor.prepare(time);
-
     const drawStarted = performance.now();
-    const frame = compositor.tick(time);
-    options.onFrame?.({ time, drawMs: performance.now() - drawStarted });
-    context.drawImage(frame, 0, 0, composition.width, composition.height);
+    player.tick(frame);
+    options.onFrame?.({ frame, time, drawMs: performance.now() - drawStarted });
 
-    const pcm = readAudioInterval(audios, previousTimeUs, timeUs);
+    const pcm = readBlock(audios, frame, blockSize);
     for (const audioData of mixAudio(timeUs, pcm)) await encoder.encodeAudio(audioData);
     await encoder.encodeVideo(timeUs, frameDuration);
 
-    previousTimeUs = timeUs;
     const now = performance.now();
     if (now - lastProgressAt >= 500) {
-      options.onProgress?.(Math.min(1, timeUs / durationUs));
+      options.onProgress?.((frame + 1) / film.totalFrames);
       lastProgressAt = now;
     }
   }
@@ -291,19 +269,21 @@ async function renderFrames(args: {
   options.onProgress?.(1);
 }
 
-function readAudioInterval(
-  entries: AudioEntry[],
-  previousTimeUs: number,
-  timeUs: number,
-): Float32Array[][] {
+/**
+ * Samples for block `frame`, in event-local coordinates.
+ *
+ * Every track returns exactly `blockSize` samples, silent where the event is not
+ * sounding, so tracks stay aligned no matter when they start or end.
+ */
+function readBlock(entries: AudioEntry[], frame: number, blockSize: number): Float32Array[][] {
+  const blockStart = frame * blockSize;
   const output: Float32Array[][] = [];
   for (const entry of entries) {
-    const startUs = entry.data.at * 1e6;
-    const endUs = startUs + entry.data.duration * 1e6;
-    if (timeUs < startUs || timeUs >= endUs) continue;
-    const fromUs = Math.max(0, previousTimeUs - startUs);
-    const toUs = Math.min(entry.data.duration * 1e6, timeUs - startUs);
-    const samples = entry.source.read(fromUs, toUs);
+    const atSample = Math.round(entry.data.at * AUDIO_SAMPLE_RATE);
+    const eventSamples = Math.round(entry.data.duration * AUDIO_SAMPLE_RATE);
+    const local = blockStart - atSample;
+    if (local + blockSize <= 0 || local >= eventSamples) continue;
+    const samples = entry.source.read(local, local + blockSize);
     if (samples.length > 0) output.push(samples);
   }
   return output;
@@ -313,19 +293,13 @@ function defaultVideoBitrate(width: number, height: number, fps: number): number
   return Math.max(1_000_000, Math.round(width * height * fps * 0.1));
 }
 
-function isActive(binding: VideoResourceBinding, timeUs: number): boolean {
-  const startUs = binding.start * 1e6;
-  return timeUs >= startUs && timeUs < startUs + binding.duration * 1e6;
-}
-
-async function loadVideo(src: string, sceneId: string): Promise<Mp4VideoSource> {
+async function loadVideo(src: string, name: string): Promise<Mp4VideoSource> {
   let source: Mp4VideoSource | null = null;
   try {
     const response = await fetch(src);
     if (!response.ok || !response.body) {
       throw new TicktoonError(`Video fetch failed: HTTP ${response.status}`, {
-        sceneId,
-        resourceId: src,
+        resourceId: name,
       });
     }
     source = new Mp4VideoSource(response.body);
@@ -334,14 +308,13 @@ async function loadVideo(src: string, sceneId: string): Promise<Mp4VideoSource> 
   } catch (error) {
     source?.destroy();
     throw asTicktoonError(error, 'Video initialization failed', {
-      sceneId,
-      resourceId: src,
+      resourceId: name,
     });
   }
 }
 
 async function cleanup(
-  compositor: CanvasCompositor,
+  player: Player,
   videos: VideoEntry[],
   audioFiles: AudioFile[],
   encoder: Mp4Encoder | null,
@@ -349,6 +322,6 @@ async function cleanup(
   // Several bindings may share one decoder, so destroy each source once.
   for (const source of new Set(videos.map((entry) => entry.source))) source.destroy();
   for (const file of audioFiles) file.destroy();
-  compositor.dispose();
+  player.dispose();
   await encoder?.close();
 }

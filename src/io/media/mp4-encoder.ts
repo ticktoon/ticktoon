@@ -33,7 +33,7 @@ export interface Mp4EncoderOptions {
 }
 
 /** Mediabunny-owned WebCodecs encoding and positioned, ordinary-MP4 output. */
-export async function createMp4Encoder(canvas: OffscreenCanvas, options: Mp4EncoderOptions) {
+export async function createMp4Encoder(canvas: HTMLCanvasElement | OffscreenCanvas, options: Mp4EncoderOptions) {
   const outputFile = await createTempFile();
   let writerClosed = false;
   const closeWriter = async () => {

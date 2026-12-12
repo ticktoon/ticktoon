@@ -67,35 +67,54 @@ export class AudioEventSource {
     });
   }
 
-  /** Read a half-open event-local time interval in microseconds. */
-  read(fromUs: number, toUs: number): Float32Array[] {
-    if (toUs <= fromUs || this.file.channelCount === 0) return [];
-    const first = timeToSample(fromUs);
-    const end = timeToSample(toUs);
-    const count = Math.max(0, end - first);
-    if (count === 0) return [];
+  /**
+   * Read a half-open interval in event-local samples, always returning exactly
+   * `toSample - fromSample` samples per channel.
+   *
+   * The caller works in samples, never in seconds, so a block boundary is exact:
+   * a sound starting at 0.5 s with 48 kHz begins at sample 24000, the first
+   * sample of block 15 at 30 fps, and it is audible in that very block. Samples
+   * outside the event are zero rather than trimmed, so one quiet block can never
+   * shift every later block.
+   */
+  read(fromSample: number, toSample: number): Float32Array[] {
+    const from = Math.trunc(fromSample);
+    const to = Math.trunc(toSample);
+    const count = to - from;
+    if (count <= 0 || this.file.channelCount === 0) return [];
+    const eventSamples = Math.round(this.data.duration * AUDIO_SAMPLE_RATE);
+    const sourceLength = this.file.length;
+    if (eventSamples <= 0 || sourceLength === 0) return [];
 
     const loop = this.data.role === 'bgm';
-    const sourceLength = this.file.length;
-    if (sourceLength === 0) return [];
     const faded = this.data.fadeIn > 0 || this.data.fadeOut > 0;
+    const plainGain = this.data.volume !== 1 || faded;
+    const lo = Math.max(0, from);
+    const hi = Math.min(eventSamples, to);
     const output: Float32Array[] = [];
+
     for (let channel = 0; channel < AUDIO_CHANNEL_COUNT; channel += 1) {
       const data = this.file.channel(channel) ?? this.file.channel(0);
       if (!data) break;
       const samples = new Float32Array(count);
-      if (loop) {
-        const loopLength = Math.max(1, sourceLength - this.sourceOffset);
-        for (let index = 0; index < count; index += 1) {
-          const sourceIndex = this.sourceOffset + ((first + index) % loopLength);
-          samples[index] = (data[sourceIndex] ?? 0) * this.gainAt(first + index, faded);
-        }
-      } else {
-        const sourceFirst = this.sourceOffset + first;
-        samples.set(data.subarray(sourceFirst, sourceFirst + count));
-        if (this.data.volume !== 1 || faded) {
-          for (let index = 0; index < samples.length; index += 1) {
-            samples[index] = (samples[index] ?? 0) * this.gainAt(first + index, faded);
+      if (hi > lo) {
+        if (loop) {
+          const loopLength = Math.max(1, sourceLength - this.sourceOffset);
+          for (let local = lo; local < hi; local += 1) {
+            const sourceIndex = this.sourceOffset + (local % loopLength);
+            samples[local - from] = (data[sourceIndex] ?? 0) * this.gainAt(local, faded);
+          }
+        } else {
+          const sourceFirst = this.sourceOffset + lo;
+          const take = Math.min(hi - lo, Math.max(0, sourceLength - sourceFirst));
+          if (take > 0) {
+            const target = samples.subarray(lo - from, lo - from + take);
+            target.set(data.subarray(sourceFirst, sourceFirst + take));
+            if (plainGain) {
+              for (let index = 0; index < take; index += 1) {
+                target[index] = (target[index] ?? 0) * this.gainAt(lo + index, faded);
+              }
+            }
           }
         }
       }
@@ -112,8 +131,4 @@ export class AudioEventSource {
   private gainAt(sampleIndex: number, faded: boolean): number {
     return faded ? audioGain(this.data, sampleIndex / AUDIO_SAMPLE_RATE) : this.data.volume;
   }
-}
-
-function timeToSample(timeUs: number): number {
-  return Math.max(0, Math.ceil((timeUs / 1e6) * AUDIO_SAMPLE_RATE));
 }

@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = '1.0' as const;
+export const PROTOCOL_VERSION = '3.0' as const;
 
 export interface CueChar {
   text: string;
@@ -10,56 +10,42 @@ export interface Cue {
   text: string;
   start: number;
   end: number;
-  /** Scene-relative character timing for caption templates and other code scenes. */
+  /** Absolute character timing for caption templates and other code that draws text. */
   chars: readonly CueChar[];
 }
 
-export type ClipResourceType = 'image' | 'font' | 'video' | 'data';
+export type FilmResourceType = 'image' | 'font' | 'video' | 'data';
 
 /**
- * An external asset a scene reads synchronously. Video is declared here too:
- * `api.video(name)` returns the decoded frame at the current scene time.
- * Data resources are fetched as raw bytes; parsing is left to the scene's own code.
+ * An external asset the film reads synchronously. Video is declared here too:
+ * `api.video(name)` returns the decoded frame at the current time.
+ * Data resources are fetched as raw bytes; parsing is left to the film's own code.
  */
-export interface ClipResource {
-  type: ClipResourceType;
+export interface FilmResource {
+  type: FilmResourceType;
   /** Lookup key for api.img() / api.data() / api.video(), or FontFace family for fonts. */
   name: string;
   src: string;
-  /** Video only: source-time offset in seconds this scene starts reading from. Defaults to 0. */
+  /** Video only: source-time offset in seconds the film starts reading from. Defaults to 0. */
   start?: number;
 }
 
-/** Host capabilities a scene can require. The host loads them before the scene runs. */
-export type SceneCapability = 'three';
+/** Host capabilities a film can require. The host loads them before the film runs. */
+export type FilmCapability = 'three';
 
 /**
- * Authored scene: one contiguous slice of the picture. Scenes carry no absolute
- * start; their order defines the timeline and `duration` defines its length.
- */
-export interface Scene {
-  id: string;
-  duration: number;
-  /** Canvas fill behind the scene. Use 'transparent' to let the host background through. */
-  background?: string;
-  /** Deterministic seed for api.rng(). */
-  seed?: number;
-  code: string;
-  cues?: Cue[];
-  resources?: ClipResource[];
-  /** Capabilities this scene needs, e.g. ['three']. Empty or absent means Canvas 2D only. */
-  needs?: SceneCapability[];
-}
-
-/**
- * Sound event on the audio timeline. Audio is not a scene resource: no frame
+ * Sound event on the audio timeline. Audio is not a film resource: no frame
  * reads it, the mixer does. Overlapping events simply sum.
+ *
+ * Music and narration are each one event spanning the whole film. Sound effects
+ * never appear here: they are written inside `tick(frame)` and synthesized per
+ * block, so their trigger and their waveform come from the same call.
  */
 export interface AudioEvent {
   /** Optional stable label used in error messages. */
   id?: string;
   src: string;
-  /** Composition-absolute start in seconds. */
+  /** Start in seconds, measured from the first frame. */
   at: number;
   duration: number;
   role?: 'narration' | 'bgm' | 'sfx';
@@ -71,21 +57,6 @@ export interface AudioEvent {
   fadeIn?: number;
   /** Linear ramp in seconds ending at the event end. Defaults to 0. */
   fadeOut?: number;
-}
-
-/** Scene as the runtime sees it: absolute start and picture size resolved. */
-export interface RuntimeScene {
-  id: string;
-  start: number;
-  duration: number;
-  width: number;
-  height: number;
-  background: string;
-  seed: number;
-  code: string;
-  cues: Cue[];
-  resources?: ClipResource[];
-  needs: SceneCapability[];
 }
 
 /** Audio event with every default applied. */
@@ -101,29 +72,46 @@ export interface RuntimeAudioEvent {
   fadeOut: number;
 }
 
-/** Composition as the runtime sees it: every default applied, scenes timed. */
-export interface RuntimeComposition {
-  version: typeof PROTOCOL_VERSION;
-  width: number;
-  height: number;
-  fps: number;
-  duration: number;
-  /** Picture, in playback order. Scenes are contiguous and cover the full duration. */
-  scenes: RuntimeScene[];
-  /** Sound, as a flat event list. Order is irrelevant; overlaps mix. */
-  audio: RuntimeAudioEvent[];
-}
-
 /**
- * Composition as an author writes it: no absolute times, no resolved sizes.
- * Both hosts and generated code can produce this shape directly.
+ * The whole film, as an author writes it. There is no scene list and no
+ * relative time: one `code` string is the body of `tick(frame)`, and every
+ * picture is a function of the absolute frame number.
  */
-export interface Composition {
+export interface Film {
   version?: typeof PROTOCOL_VERSION;
   width: number;
   height: number;
   fps?: number;
   duration: number;
-  scenes: Scene[];
+  /** Canvas fill behind every frame. Use 'transparent' to let the host background through. */
+  background?: string;
+  /** Deterministic seed for api.rng(). */
+  seed?: number;
+  /** Body of tick(frame). Compiled once; called once per frame. */
+  code: string;
+  /** Narration lines in absolute time, ordered. */
+  cues?: Cue[];
+  resources?: FilmResource[];
+  /** Capabilities this film needs, e.g. ['three']. Empty or absent means Canvas 2D only. */
+  needs?: FilmCapability[];
+  /** Music and narration tracks. Sound effects are not events: tick() writes them. */
   audio?: AudioEvent[];
+}
+
+/** The film as the runtime sees it: every default applied, frame count resolved. */
+export interface RuntimeFilm {
+  version: typeof PROTOCOL_VERSION;
+  width: number;
+  height: number;
+  fps: number;
+  duration: number;
+  /** Largest valid frame number plus one: `round(duration × fps)`. */
+  totalFrames: number;
+  background: string;
+  seed: number;
+  code: string;
+  cues: Cue[];
+  resources?: FilmResource[];
+  needs: FilmCapability[];
+  audio: RuntimeAudioEvent[];
 }

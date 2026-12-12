@@ -101,10 +101,10 @@ export interface ThreeLayer {
 export interface ThreeLayerHost {
   three: ThreeModule;
   renderer: ThreeRenderer;
-  /** Logical scene size, used to resolve the default rect and pixel scaling. */
+  /** Logical film size, used to resolve the default rect and pixel scaling. */
   width: number;
   height: number;
-  sceneId: string;
+  filmId: string;
 }
 
 /**
@@ -128,7 +128,7 @@ class Layer implements ThreeLayer {
     this.host = host;
     this.rect = Object.freeze(resolveRect(options.rect, host.width, host.height));
     if (this.rect.width <= 0 || this.rect.height <= 0) {
-      throw new TicktoonError('Three layer rect must have a positive size', { sceneId: host.sceneId });
+      throw new TicktoonError('Three layer rect must have a positive size', { resourceId: host.filmId });
     }
     this.scene = new host.three.Scene();
     if (options.background) this.scene.background = new host.three.Color(options.background);
@@ -141,7 +141,7 @@ class Layer implements ThreeLayer {
   }
 
   draw(ctx: CanvasRenderingContext2D): void {
-    if (this.disposed) throw new TicktoonError('Cannot draw a disposed Three layer', { sceneId: this.host.sceneId });
+    if (this.disposed) throw new TicktoonError('Cannot draw a disposed Three layer', { resourceId: this.host.filmId });
     const renderer = this.host.renderer;
     const target = renderer.domElement;
     const pixelWidth = Math.max(1, ctx.canvas.width);

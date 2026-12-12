@@ -1,5 +1,5 @@
 import type { VideoFrameSources } from '../runtime/video-frames.js';
-import type { RuntimeComposition } from '../protocol.js';
+import type { RuntimeFilm } from '../protocol.js';
 import { asTicktoonError } from '../runtime/errors.js';
 import { videoResourceBindings, type VideoResourceBinding } from './media/video-resources.js';
 
@@ -20,8 +20,8 @@ export class PreviewVideoMixer {
   private readonly lastSeekAt = new Map<string, number>();
   private disposed = false;
 
-  constructor(composition: RuntimeComposition, private readonly onSeeked: () => void = () => {}) {
-    for (const binding of videoResourceBindings(composition)) {
+  constructor(film: RuntimeFilm, private readonly onSeeked: () => void = () => {}) {
+    for (const binding of videoResourceBindings(film)) {
       this.entries.push({ binding });
       if (this.elements.has(binding.src)) continue;
       const element = document.createElement('video');

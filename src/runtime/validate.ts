@@ -1,138 +1,114 @@
 import {
   PROTOCOL_VERSION,
   type AudioEvent,
-  type ClipResource,
   type Cue,
+  type FilmResource,
+  type FilmResourceType,
   type RuntimeAudioEvent,
-  type RuntimeComposition,
-  type RuntimeScene,
-  type Scene,
+  type RuntimeFilm,
 } from '../protocol.js';
 import { TicktoonError } from './errors.js';
 
 const TIME_EPSILON = 1e-6;
 const DEFAULT_BACKGROUND = '#000000';
+const DEFAULT_FPS = 30;
+const DEFAULT_SEED = 0;
 const DEFAULT_ROLE = 'narration';
 const DEFAULT_VOLUME = 1;
+const RESOURCE_TYPES: readonly FilmResourceType[] = ['image', 'font', 'video', 'data'];
 
 /**
- * Validates runtime input, applying only documented defaults. Scenes are ordered:
- * their starts are accumulated here so authored data never carries absolute time.
+ * Validates runtime input, applying only documented defaults.
+ *
+ * A film carries absolute time throughout, so there is nothing to accumulate:
+ * no scene order, no per-scene start, no sum check against duration.
  */
-export function validateComposition(input: unknown): RuntimeComposition {
-  const root = record(input, 'Composition must be an object');
+export function validateFilm(input: unknown): RuntimeFilm {
+  const root = record(input, 'Film must be an object');
   const version = root.version === undefined ? PROTOCOL_VERSION : root.version;
   if (version !== PROTOCOL_VERSION) fail(`Unsupported protocol version: ${String(version)}`);
   const width = positive(root.width, 'width');
   const height = positive(root.height, 'height');
-  const fps = root.fps === undefined ? 30 : positive(root.fps, 'fps');
+  const fps = root.fps === undefined ? DEFAULT_FPS : positive(root.fps, 'fps');
   if (!Number.isInteger(fps)) fail('fps must be an integer');
   const duration = positive(root.duration, 'duration');
-  if (!Array.isArray(root.scenes)) fail('scenes must be an array');
-  if (root.scenes.length === 0) fail('scenes must contain at least one scene');
+  if (typeof root.code !== 'string') fail('code must be a string');
+  if (!root.code.trim()) fail('code must not be empty');
 
-  const scenes: RuntimeScene[] = [];
-  const sceneIds = new Set<string>();
-  let cursor = 0;
-  for (const rawScene of root.scenes) {
-    const scene = validateScene(rawScene, width, height);
-    if (sceneIds.has(scene.id)) fail(`Duplicate scene id: ${scene.id}`, scene.id);
-    sceneIds.add(scene.id);
-    scenes.push({ ...scene, start: cursor, width, height });
-    cursor += scene.duration;
-  }
-  if (Math.abs(cursor - duration) > TIME_EPSILON) {
-    fail(`duration ${duration} does not match the sum of scene durations ${cursor}`);
-  }
-
-  const audio = validateAudio(root.audio, duration);
-
-  return { version: PROTOCOL_VERSION, width, height, fps, duration, scenes, audio };
-}
-
-/** Scene shape after defaults, before the runtime adds start and picture size. */
-interface AuthoredScene {
-  id: string;
-  duration: number;
-  background: string;
-  seed: number;
-  code: string;
-  cues: Cue[];
-  resources?: ClipResource[];
-  needs: RuntimeScene['needs'];
-}
-
-function validateScene(input: unknown, width: number, height: number): AuthoredScene {
-  const scene = record(input, 'Scene must be an object');
-  const id = nonEmptyString(scene.id, 'scene.id');
-  const duration = positive(scene.duration, 'scene.duration', id);
-  if (typeof scene.code !== 'string') fail('scene.code must be a string', id);
-  const background = scene.background === undefined
+  const background = root.background === undefined
     ? DEFAULT_BACKGROUND
-    : nonEmptyString(scene.background, 'scene.background', id);
-  const seed = scene.seed === undefined ? 0 : finite(scene.seed, 'scene.seed', id);
-  const cues = scene.cues === undefined ? [] : validateCues(scene.cues, duration, id);
-  validateNeeds(scene.needs, id);
-  validateResources(scene.resources, id);
+    : nonEmptyString(root.background, 'background');
+  const seed = root.seed === undefined ? DEFAULT_SEED : finite(root.seed, 'seed');
+  const cues = root.cues === undefined ? [] : validateCues(root.cues, duration);
+  const resources = validateResources(root.resources);
+  const needs = validateNeeds(root.needs);
+  const audio = validateAudio(root.audio, duration);
+  const totalFrames = Math.round(duration * fps);
+  if (totalFrames < 1) fail(`duration × fps must cover at least one frame (got ${totalFrames})`);
 
   return {
-    id,
+    version: PROTOCOL_VERSION,
+    width,
+    height,
+    fps,
     duration,
-    code: scene.code,
+    totalFrames,
     background,
     seed,
+    code: root.code,
     cues,
-    ...(Array.isArray(scene.resources) ? { resources: scene.resources as ClipResource[] } : {}),
-    needs: Array.isArray(scene.needs) ? scene.needs as RuntimeScene['needs'] : [],
+    ...(resources ? { resources } : {}),
+    needs,
+    audio,
   };
 }
 
-function validateNeeds(needs: unknown, sceneId: string): void {
-  if (needs === undefined) return;
-  if (!Array.isArray(needs)) fail('scene.needs must be an array', sceneId);
+function validateNeeds(needs: unknown): RuntimeFilm['needs'] {
+  if (needs === undefined) return [];
+  if (!Array.isArray(needs)) fail('needs must be an array');
   for (const need of needs) {
-    if (need !== 'three') fail(`Unknown required capability: ${String(need)}`, sceneId);
+    if (need !== 'three') fail(`Unknown required capability: ${String(need)}`);
   }
+  return needs as RuntimeFilm['needs'];
 }
 
-function validateResources(resources: unknown, sceneId: string): void {
-  if (resources === undefined) return;
-  if (!Array.isArray(resources)) fail('scene.resources must be an array', sceneId);
+function validateResources(input: unknown): FilmResource[] | undefined {
+  if (input === undefined) return undefined;
+  if (!Array.isArray(input)) fail('resources must be an array');
   const names = new Set<string>();
-  for (const resource of resources) {
+  for (const resource of input) {
     const value = record(resource, 'Resource must be an object');
-    const type = nonEmptyString(value.type, 'resource.type', sceneId);
-    if (type !== 'image' && type !== 'font' && type !== 'video' && type !== 'data') {
-      fail(`Unknown resource type: ${type}`, sceneId);
-    }
-    const name = nonEmptyString(value.name, 'resource.name', sceneId);
+    const type = nonEmptyString(value.type, 'resource.type') as FilmResourceType;
+    if (!RESOURCE_TYPES.includes(type)) fail(`Unknown resource type: ${type}`);
+    const name = nonEmptyString(value.name, 'resource.name');
     const key = `${type}:${name}`;
-    if (names.has(key)) fail(`Duplicate ${type} resource name: ${name}`, sceneId);
+    if (names.has(key)) fail(`Duplicate ${type} resource name: ${name}`);
     names.add(key);
-    nonEmptyString(value.src, 'resource.src', sceneId);
+    nonEmptyString(value.src, 'resource.src');
     if (value.start !== undefined) {
-      if (type !== 'video') fail('resource.start is only valid for video resources', sceneId);
-      nonNegative(value.start, 'resource.start', sceneId);
+      if (type !== 'video') fail('resource.start is only valid for video resources');
+      nonNegative(value.start, 'resource.start');
     }
   }
+  return input as FilmResource[];
 }
 
-function validateCues(input: unknown, limit: number, sceneId: string): Cue[] {
-  if (!Array.isArray(input)) fail('scene.cues must be an array', sceneId);
+function validateCues(input: unknown, limit: number): Cue[] {
+  if (!Array.isArray(input)) fail('cues must be an array');
   for (const rawCue of input) {
     const cue = record(rawCue, 'Cue must be an object') as unknown as Cue;
-    if (typeof cue.text !== 'string') fail('cue.text must be a string', sceneId);
-    const start = nonNegative(cue.start, 'cue.start', sceneId);
-    const end = nonNegative(cue.end, 'cue.end', sceneId);
-    if (end < start || end > limit + TIME_EPSILON) fail(`Invalid cue interval [${start}, ${end}]`, sceneId);
-    if (!Array.isArray(cue.chars)) fail('cue.chars must be an array', sceneId);
+    if (typeof cue.text !== 'string') fail('cue.text must be a string');
+    const start = nonNegative(cue.start, 'cue.start');
+    const end = nonNegative(cue.end, 'cue.end');
+    if (end < start || end > limit + TIME_EPSILON) fail(`Invalid cue interval [${start}, ${end}]`);
+    if (!Array.isArray(cue.chars)) fail('cue.chars must be an array');
     for (const rawChar of cue.chars) {
       const char = record(rawChar, 'Cue char must be an object');
-      if (typeof char.text !== 'string') fail('cue.char.text must be a string', sceneId);
-      const charStart = nonNegative(char.start, 'cue.char.start', sceneId);
-      const charEnd = nonNegative(char.end, 'cue.char.end', sceneId);
+      if (typeof char.text !== 'string') fail('cue.char.text must be a string');
+      const charStart = nonNegative(char.start, 'cue.char.start');
+      const charEnd = nonNegative(char.end, 'cue.char.end');
       if (charStart < start - TIME_EPSILON || charEnd < charStart || charEnd > end + TIME_EPSILON) {
-        fail(`Invalid cue char interval [${charStart}, ${charEnd}] within [${start}, ${end}]`, sceneId);
+        fail(`Invalid cue char interval [${charStart}, ${charEnd}] within [${start}, ${end}]`);
       }
     }
   }
@@ -152,7 +128,7 @@ function validateAudio(input: unknown, duration: number): RuntimeAudioEvent[] {
     const src = nonEmptyString(event.src, 'audio.src', id);
     const at = nonNegative(event.at, 'audio.at', id);
     const length = positive(event.duration, 'audio.duration', id);
-    if (at + length > duration + TIME_EPSILON) fail('Audio event ends after composition duration', id);
+    if (at + length > duration + TIME_EPSILON) fail('Audio event ends after film duration', id);
     const role = event.role === undefined ? DEFAULT_ROLE : event.role;
     if (!['narration', 'bgm', 'sfx'].includes(String(role))) fail(`Unknown audio role: ${String(role)}`, id);
     const volume = event.volume === undefined ? DEFAULT_VOLUME : finite(event.volume, 'audio.volume', id);
@@ -180,28 +156,28 @@ function record(value: unknown, message: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function finite(value: unknown, field: string, sceneId?: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) fail(`${field} must be finite`, sceneId);
+function finite(value: unknown, field: string, eventId?: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) fail(`${field} must be finite`, eventId);
   return value;
 }
 
-function positive(value: unknown, field: string, sceneId?: string): number {
-  const number = finite(value, field, sceneId);
-  if (number <= 0) fail(`${field} must be > 0`, sceneId);
+function positive(value: unknown, field: string, eventId?: string): number {
+  const number = finite(value, field, eventId);
+  if (number <= 0) fail(`${field} must be > 0`, eventId);
   return number;
 }
 
-function nonNegative(value: unknown, field: string, sceneId?: string): number {
-  const number = finite(value, field, sceneId);
-  if (number < 0) fail(`${field} must be >= 0`, sceneId);
+function nonNegative(value: unknown, field: string, eventId?: string): number {
+  const number = finite(value, field, eventId);
+  if (number < 0) fail(`${field} must be >= 0`, eventId);
   return number;
 }
 
-function nonEmptyString(value: unknown, field: string, sceneId?: string): string {
-  if (typeof value !== 'string' || !value.trim()) fail(`${field} must be a non-empty string`, sceneId);
+function nonEmptyString(value: unknown, field: string, eventId?: string): string {
+  if (typeof value !== 'string' || !value.trim()) fail(`${field} must be a non-empty string`, eventId);
   return value;
 }
 
-function fail(message: string, sceneId?: string): never {
-  throw new TicktoonError(message, { ...(sceneId !== undefined ? { sceneId } : {}) });
+function fail(message: string, eventId?: string): never {
+  throw new TicktoonError(message, { ...(eventId !== undefined ? { audioEventId: eventId } : {}) });
 }

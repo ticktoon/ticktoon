@@ -1,4 +1,4 @@
-import type { ThreeModule } from '../src/clip/three-layer.js';
+import type { ThreeModule } from '../src/film/three-layer.js';
 
 export async function loadThree(): Promise<ThreeModule> {
   const scope = globalThis as unknown as { THREE?: ThreeModule };

@@ -1,4 +1,4 @@
-import { CanvasCompositor, type CanvasCompositorOptions } from '../compositor/canvas-compositor.js';
+import { Player, type PlayerOptions } from '../player.js';
 
 /** Hash raw pixels, never PNG/JPEG bytes. Browser/GPU differences still require environment labels. */
 export function hashFrame(canvas: HTMLCanvasElement): string {
@@ -22,21 +22,22 @@ export interface CapturedFrame {
   blob: Blob;
 }
 
-/** Reuses one compositor for repeated arbitrary-time captures; caller controls all policy. */
+/** Reuses one player for repeated arbitrary-frame captures; caller controls all policy. */
 export class FrameCaptureSession {
   readonly ready: Promise<void>;
-  private readonly compositor: CanvasCompositor;
+  private readonly player: Player;
 
-  constructor(input: unknown, options: CanvasCompositorOptions = {}) {
-    this.compositor = new CanvasCompositor(input, options);
-    this.ready = this.compositor.ready;
+  constructor(input: unknown, options: PlayerOptions = {}) {
+    this.player = new Player(input, options);
+    this.ready = this.player.ready;
   }
 
   async capture(time: number, type: 'image/png' | 'image/jpeg' = 'image/png', quality?: number): Promise<CapturedFrame> {
     await this.ready;
     const started = performance.now();
-    const canvas = this.compositor.tick(time);
+    this.player.tickAt(time);
     const drawMs = performance.now() - started;
+    const canvas = this.player.canvas;
     const hash = hashFrame(canvas);
     const blob = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob((value) => value ? resolve(value) : reject(new Error('Canvas capture returned no blob')), type, quality);
@@ -44,7 +45,7 @@ export class FrameCaptureSession {
     return { time, hash, width: canvas.width, height: canvas.height, drawMs, blob };
   }
 
-  dispose(): void { this.compositor.dispose(); }
+  dispose(): void { this.player.dispose(); }
 }
 
 export async function createContactSheet(
