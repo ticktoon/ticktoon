@@ -34,8 +34,8 @@ export interface CodeSceneApi {
   readonly seed: number;
   rng(): () => number;
   img(name: string): CanvasImageSource | null;
-  /** Raw text of a data resource, fetched once at prepare time; no parsing by the engine. */
-  data(name: string): string | null;
+  /** Raw bytes of a data resource, fetched once at prepare time; the engine never parses them. */
+  data(name: string): Uint8Array | null;
   /**
    * Decoded frame of a video resource at the current scene time, or null while
    * the host has not published it yet. The scene decides placement, crop, and masking.
@@ -45,6 +45,13 @@ export interface CodeSceneApi {
   canvas(width: number, height: number): SceneCanvas;
   /** Host-injected Three module, undefined unless the scene declares needs: ['three']. */
   readonly THREE: ThreeModule | undefined;
+  /**
+   * The composition's WebGL renderer, undefined unless the scene declares
+   * needs: ['three']. One renderer serves every 3D layer and every scene of the
+   * composition, so a property assigned here stays assigned afterwards: tone
+   * mapping, shadows and pixel ratio are shared, not per-scene.
+   */
+  readonly renderer: ThreeRenderer | undefined;
   /** Creates a 3D layer composited at its own rect and camera. Setup only. */
   three(options?: ThreeLayerOptions): ThreeLayer;
 }
@@ -284,6 +291,7 @@ export class CodeClip implements IFrameClip {
       video: (name: string) => this.videoFrame(name, t),
       canvas: (width: number, height: number) => this.createCanvas(width, height),
       THREE: this.three,
+      renderer: this.renderer,
       three: (options?: ThreeLayerOptions) => this.createLayer(options),
     };
     return Object.freeze(api);

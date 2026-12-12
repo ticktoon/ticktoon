@@ -44,7 +44,7 @@ npm run dev
 
 - `scenes` 是有序、连续的满幅场景序列；每场使用场景相对时间，时长之和必须等于 composition 总时长。
 - `audio` 是绝对时间线上的扁平事件列表，不按场景切分。
-- 图片、字体和视频帧通过场景的 `resources` 声明，在 `tick(t)` 中按名称同步读取。
+- 图片、字体、视频帧和原始数据文件通过场景的 `resources` 声明，在帧函数中按名称同步读取。数据以字节形式到达，引擎不解析。
 - 字幕、标题和其他叠加内容由上层编译进场景，不是额外的运行时轨道或图层类型。
 
 完整类型、资源字段和预览协议见 [Protocol v1.0](spec/v1.0.zh-CN.md)。
@@ -110,7 +110,11 @@ MP4 默认使用 `fastStart: 'reserve'`，临时文件优先写入 OPFS；不可
 
 ## 7. 编写场景代码
 
-场景代码通过 `ctx` 绘制，通过 `api.t` 获取场景相对时间，并使用 `api.img()`、`api.video()`、`api.data()` 等读取已声明资源。
+场景代码通过 `ctx` 绘制，通过 `api.t` 获取场景相对时间，并按名称读取已声明资源：
+
+- `api.img(name)` —— 解码好的图片。
+- `api.video(name)` —— 视频资源在当前场景时间上的解码帧。
+- `api.data(name)` —— 原始 `Uint8Array`。引擎不解码、不解析、不猜格式：GLB、HDR、CSV、JSON 都以同一种方式到达。把字节变成能用的东西是场景代码自己的事，例如 `new TextDecoder().decode(api.data('map'))`。
 
 基本约束：
 
@@ -118,6 +122,16 @@ MP4 默认使用 `fastStart: 'reserve'`，临时文件优先写入 OPFS；不可
 - 随机效果使用带种子的 `api.rng()`，不要在帧内调用无种子随机源。
 - 不要在 `tick()` 中发起网络请求、播放音频或返回 Promise。
 - 3D 场景声明 `needs: ['three']`，通过 `api.three()` 创建图层；具体注入和写法见[场景编写](scene.zh-CN.md)。
+
+### 3D 与 renderer
+
+声明 `needs: ['three']` 的场景会拿到 `api.THREE`（Three 核心命名空间，不含 addons）和 `api.three(options)`，后者创建的图层合成进同一帧；同时还会拿到 `api.renderer`，也就是整份 composition 唯一的那台 `WebGLRenderer`。
+
+这台 renderer 是共享的：一个实例服务所有 3D 图层和所有场景，所以 `toneMapping`、`toneMappingExposure`、`shadowMap.enabled`、`setPixelRatio` 这类赋值对之后画的所有内容都生效。把它们当成整片设置，不要当成单场状态；想知道某场实际花了多少，读 `api.renderer.info`。场景没有声明 `needs: ['three']` 时，`api.renderer` 是 `undefined`。
+
+### Blender 做的资产
+
+Blender 建好的模型导出为 `.glb`，它是二进制容器：用 `type: 'data'` 声明，用 `api.data()` 读出，在 setup 阶段自己解析。贴图更适合单独当 `image` 资源引入——能跨场景复用，也少一条解码路径。引擎只负责搬字节，把网格变成几何体是场景代码的事。
 
 ## 8. 接入预览与审片
 

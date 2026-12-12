@@ -65,7 +65,7 @@ export class ResourceStore {
     return resource ? this.pool.font(resource.src) : null;
   }
 
-  data(name: string): string | null {
+  data(name: string): Uint8Array | null {
     const resource = this.byName.get(name);
     return resource ? this.pool.data(resource.src) : null;
   }

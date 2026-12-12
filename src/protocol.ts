@@ -19,7 +19,7 @@ export type ClipResourceType = 'image' | 'font' | 'video' | 'data';
 /**
  * An external asset a scene reads synchronously. Video is declared here too:
  * `api.video(name)` returns the decoded frame at the current scene time.
- * Data resources are fetched as raw text; parsing is left to the scene's own code.
+ * Data resources are fetched as raw bytes; parsing is left to the scene's own code.
  */
 export interface ClipResource {
   type: ClipResourceType;

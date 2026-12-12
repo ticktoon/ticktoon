@@ -3,7 +3,7 @@ import { asTicktoonError } from './errors.js';
 
 export type ImageLoader = (resource: ClipResource) => Promise<CanvasImageSource>;
 export type FontLoader = (resource: ClipResource) => Promise<FontFace>;
-export type DataLoader = (resource: ClipResource) => Promise<string>;
+export type DataLoader = (resource: ClipResource) => Promise<Uint8Array>;
 
 async function defaultImageLoader(resource: ClipResource): Promise<HTMLImageElement> {
   if (typeof Image === 'undefined') throw new Error('Image loading requires a browser host');
@@ -45,17 +45,17 @@ async function defaultFontLoader(resource: ClipResource): Promise<FontFace> {
 }
 
 /**
- * Data resources are fetched as raw text with no parsing: the engine does not
- * know whether the file is JSON, CSV or prose. Scene code interprets the text,
- * so the engine stays format-agnostic and deterministic (no per-frame IO).
+ * Data resources are fetched as raw bytes with no parsing: the engine does not
+ * know whether the file is JSON, CSV, a GLB or an HDR. Scene code interprets the
+ * bytes, so the engine stays format-agnostic and deterministic (no per-frame IO).
  */
-async function defaultDataLoader(resource: ClipResource): Promise<string> {
+async function defaultDataLoader(resource: ClipResource): Promise<Uint8Array> {
   const response = await fetch(resource.src);
   if (!response.ok) throw new Error(`Data fetch failed: HTTP ${response.status}`);
-  return response.text();
+  return new Uint8Array(await response.arrayBuffer());
 }
 
-type Value = CanvasImageSource | FontFace | string;
+type Value = CanvasImageSource | FontFace | Uint8Array;
 
 interface Entry {
   value: Value | null;
@@ -74,7 +74,7 @@ export interface ResourcePoolStats {
   images: number;
   fonts: number;
   data: number;
-  /** Estimated decoded bytes. Fonts and data count their file size, a lower bound. */
+  /** Estimated decoded bytes. Fonts and data count their file size; images count width × height × 4. */
   bytes: number;
 }
 
@@ -120,10 +120,10 @@ export class ResourcePool {
         return;
       }
       if (resource.type === 'data') {
-        const text = await this.dataLoader(resource);
+        const bytes = await this.dataLoader(resource);
         if (this.disposed) return;
-        entry.value = text;
-        entry.bytes = estimateDataBytes(text);
+        entry.value = bytes;
+        entry.bytes = bytes.byteLength;
         return;
       }
       const font = await this.fontLoader(resource);
@@ -156,10 +156,13 @@ export class ResourcePool {
     return value == null ? null : value as FontFace;
   }
 
-  /** Raw text of a data resource; no parsing is performed by the engine. */
-  data(src: string): string | null {
+  /**
+   * Raw bytes of a data resource; no parsing is performed by the engine. The
+   * returned view is the cached buffer itself and must not be mutated.
+   */
+  data(src: string): Uint8Array | null {
     const value = this.dataBySrc.get(src)?.value;
-    return typeof value === 'string' ? value : null;
+    return value instanceof Uint8Array ? value : null;
   }
 
   /** True while this source is resident, loaded or in flight. */
@@ -208,10 +211,6 @@ function estimateImageBytes(image: CanvasImageSource): number {
 
 function estimateFontBytes(font: FontFace): number {
   return fontBytes(font);
-}
-
-function estimateDataBytes(text: string): number {
-  return typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(text).byteLength : text.length;
 }
 
 function releaseValue(type: 'image' | 'font', value: CanvasImageSource | FontFace | null): void {

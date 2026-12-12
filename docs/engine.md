@@ -44,7 +44,7 @@ A composition has top-level `width`, `height`, `fps`, `duration`, `scenes`, and 
 
 - `scenes` are ordered, contiguous, full-frame scenes. Each scene uses scene-relative time, and durations must sum to the total composition duration.
 - `audio` is a flat event list on the absolute timeline rather than being split by scene.
-- Images, fonts, and video frames are declared through each scene's `resources` and read synchronously by name inside `tick(t)`.
+- Images, fonts, video frames, and raw data files are declared through each scene's `resources` and read synchronously inside the frame function. Data arrives as bytes; the engine never parses it.
 - Captions, titles, and other overlays are compiled into the scene by the upper layer; they are not additional runtime tracks or layer types.
 
 See [Protocol v1.0](spec/v1.0.md) for complete types, resource fields, and preview protocol.
@@ -110,7 +110,11 @@ See [Internals](internals.md) for encoding parameters, OPFS, cleanup policy, and
 
 ## 7. Write scene code
 
-Scene code draws through `ctx`, reads scene-relative time from `api.t`, and uses `api.img()`, `api.video()`, `api.data()`, and similar APIs for declared resources.
+Scene code draws through `ctx`, reads scene-relative time from `api.t`, and reads declared resources by name:
+
+- `api.img(name)` — a decoded image.
+- `api.video(name)` — the decoded frame of a video resource at the current scene time.
+- `api.data(name)` — raw `Uint8Array`. The engine does not decode, parse or guess: a GLB, an HDR, a CSV and a JSON all arrive the same way. Turning bytes into something usable is the scene's own business, e.g. `new TextDecoder().decode(api.data('map'))`.
 
 Core constraints:
 
@@ -118,6 +122,16 @@ Core constraints:
 - Use seeded `api.rng()` for random effects rather than an unseeded random source inside a frame.
 - Do not initiate network requests, play audio, or return a Promise from `tick()`.
 - For 3D scenes, declare `needs: ['three']` and create layers through `api.three()`. See [Scene Authoring](scene.md) for injection and usage.
+
+### 3D and the renderer
+
+A scene that declares `needs: ['three']` receives `api.THREE` — the Three core namespace, without addons — and `api.three(options)` to build a layer that composites into the same frame. It also receives `api.renderer`, the composition's single `WebGLRenderer`.
+
+That renderer is shared: one instance serves every 3D layer and every scene, so `toneMapping`, `toneMappingExposure`, `shadowMap.enabled`, `setPixelRatio` and similar assignments remain in effect for everything drawn afterwards. Treat them as composition-wide settings rather than per-scene state, and read `api.renderer.info` when you want to know what a scene actually costs. `api.renderer` is `undefined` when the scene does not declare `needs: ['three']`.
+
+### Assets made in Blender
+
+A model built in Blender exports as `.glb`, a binary container: declare it with `type: 'data'`, read it with `api.data()`, and parse it during setup. Textures are easier as separate `image` resources — they are reused across scenes and skip a second decode path. The engine only carries bytes; turning a mesh into geometry is scene code.
 
 ## 8. Integrate preview and review
 
