@@ -1,7 +1,11 @@
-import { Player } from 'ticktoon';
+import * as THREE from 'three';
+import { Player, type ThreeModule } from 'ticktoon';
 import { exportFilm } from 'ticktoon/io';
 import { film } from './film';
-import filmSource from './film.ts?raw';
+
+// The engine never bundles a 3D library: the host hands one in, and every layer
+// of the film shares its WebGL context.
+const three = THREE as unknown as ThreeModule;
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const node = document.getElementById(id);
@@ -16,14 +20,14 @@ const nextButton = $<HTMLButtonElement>('next');
 const scrub = $<HTMLInputElement>('scrub');
 const readout = $('readout');
 const exportButton = $<HTMLButtonElement>('export');
-const sceneCode = $<HTMLElement>('scene-code');
-sceneCode.textContent = filmSource;
+const filmCode = $<HTMLElement>('film-code');
+filmCode.textContent = film.code;
 
 const { duration, fps } = film;
 const totalFrames = Math.round(duration * (fps ?? 30));
 mount.style.aspectRatio = `${film.width} / ${film.height}`;
 
-const player = new Player(film);
+const player = new Player(film, { three });
 await player.ready;
 mount.append(player.canvas);
 
@@ -120,6 +124,7 @@ exportButton.addEventListener('click', async () => {
     exportButton.textContent = 'Exporting 0%';
     const started = performance.now();
     const stream = await exportFilm(film, {
+      three,
       onProgress: (value) => {
         const percent = Math.round(value * 100);
         exportButton.style.setProperty('--export-progress', `${percent}%`);
