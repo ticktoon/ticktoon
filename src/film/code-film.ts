@@ -293,7 +293,8 @@ export class CodeFilm {
   }
 
   /** One offscreen surface per logical size, kept for the film's lifetime. */
-  private surface(width: number, height: number): FilmCanvas {    const w = Math.max(1, Math.round(width));
+  private surface(width: number, height: number): FilmCanvas {
+    const w = Math.max(1, Math.round(width));
     const h = Math.max(1, Math.round(height));
     const key = `${w}x${h}`;
     const cached = this.canvases.get(key);

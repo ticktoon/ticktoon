@@ -1,6 +1,6 @@
 {
   "name": "ticktoon",
-  "version": "2.0.0",
+  "version": "3.0.0-beta.1",
   "license": "Apache-2.0",
   "type": "module",
   "description": "Deterministic frame engine for LLM-authored video",
@@ -30,14 +30,6 @@
       "types": "./dist/io/index.d.ts",
       "import": "./dist/io/index.js"
     },
-    "./clip/*": {
-      "types": "./dist/clip/*.d.ts",
-      "import": "./dist/clip/*.js"
-    },
-    "./compositor/*": {
-      "types": "./dist/compositor/*.d.ts",
-      "import": "./dist/compositor/*.js"
-    },
     "./runtime/*": {
       "types": "./dist/runtime/*.d.ts",
       "import": "./dist/runtime/*.js"
@@ -54,7 +46,9 @@
   "scripts": {
     "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.json && node scripts/build-browser.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.preview.json",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "prepublishOnly": "npm run build",
+    "release": "node scripts/release.mjs"
   },
   "dependencies": {
     "@mediabunny/aac-encoder": "1.65.2",
