@@ -1,4 +1,4 @@
-import { build } from 'esbuild';
+import { build, transformSync } from 'esbuild';
 import { parse } from 'acorn';
 import globals from 'globals';
 import { createRequire } from 'node:module';
@@ -15,7 +15,7 @@ const eslintScope = require('eslint-scope') as {
   };
 };
 
-export const DEFAULT_ENTRY = 'tick.mjs';
+export const DEFAULT_ENTRY = 'film.ts';
 const BODY_LINE_OFFSET = 2;
 
 export interface FilmSourceFile {
@@ -30,7 +30,17 @@ export interface FilmDiagnostic {
   file?: string;
   line?: number;
   column?: number;
+  /**
+   * What to write instead, in the shape an author can paste.
+   *
+   * Callers surface this on its own line under the message: a rule an author
+   * cannot act on is only half a diagnostic, and guessing the fix costs a full
+   * capture round trip.
+   */
+  fix?: string;
 }
+
+const TYPESCRIPT_EXTENSIONS = new Set(['.ts', '.mts']);
 
 export interface CompileFilmOptions {
   entry?: string;
@@ -75,29 +85,48 @@ export async function compileFilm(files: readonly FilmSourceFile[], options: Com
     try {
       id = normalizeId(file.path);
     } catch (error) {
-      diagnostics.push({ code: 'FILM_FILE_PATH', message: errorMessage(error), severity: 'error', file: file.path });
+      diagnostics.push({
+        code: 'FILM_FILE_PATH',
+        message: errorMessage(error),
+        severity: 'error',
+        file: file.path,
+        fix: 'Source paths must be relative POSIX paths inside the project, e.g. "lib/shapes.ts".',
+      });
       continue;
     }
     if (byPath.has(id)) {
-      diagnostics.push({ code: 'FILM_DUP_FILE', message: `Duplicate source file: ${id}`, severity: 'error', file: id });
+      diagnostics.push({
+        code: 'FILM_DUP_FILE',
+        message: `Duplicate source file: ${id}`,
+        severity: 'error',
+        file: id,
+        fix: 'Two files resolve to the same path; rename one of them.',
+      });
       continue;
     }
     byPath.set(id, file.source);
   }
   if (!byPath.has(entry)) {
-    diagnostics.push({ code: 'FILM_NO_ENTRY', message: `Missing entry ${entry}`, severity: 'error', file: entry });
+    diagnostics.push({
+      code: 'FILM_NO_ENTRY',
+      message: `Missing entry ${entry}`,
+      severity: 'error',
+      file: entry,
+      fix: 'Run `npx ticktoon init`, or set "entry" in ticktoon.json to a file that exists.',
+    });
   }
 
   for (const [file, source] of byPath) {
     diagnostics.push(...scanSource(file, source, options));
   }
 
-  if (!entryExportsTick(byPath.get(entry) ?? '')) {
+  if (!entryExportsTick(byPath.get(entry) ?? '', entry)) {
     diagnostics.push({
       code: 'FILM_NO_TICK_EXPORT',
       message: `${entry} must export function tick(frame)`,
       severity: 'error',
       file: entry,
+      fix: 'export function tick(frame: number) {\n  ctx.fillRect(0, 0, api.W, api.H);\n}',
     });
   }
 
@@ -144,7 +173,9 @@ export async function compileFilm(files: readonly FilmSourceFile[], options: Com
           build.onLoad({ filter: /.*/, namespace: 'ticktoon-film' }, (args) => {
             const source = byPath.get(args.path);
             if (source === undefined) return { errors: [{ text: `Unknown film file: ${args.path}` }] };
-            return { contents: source, loader: 'js' };
+            // TypeScript is erased by esbuild itself, so the loader follows the
+            // extension instead of forcing every file through the JS parser.
+            return { contents: source, loader: isTypeScript(args.path) ? 'ts' : 'js' };
           });
         },
       }],
@@ -191,11 +222,90 @@ export function locateFilmError(sourceMap: string | object, error: unknown): { f
   return null;
 }
 
+interface StrippedSource {
+  code: string;
+  map: TraceMap | null;
+  error?: { message: string; line?: number; column?: number };
+}
+
+function isTypeScript(file: string): boolean {
+  return TYPESCRIPT_EXTENSIONS.has(path.extname(file).toLowerCase());
+}
+
+/**
+ * Erases TypeScript annotations ahead of the QA pass, which parses with acorn.
+ *
+ * Authoring in TypeScript is worth the extra step: a `ticktoon/film` type error
+ * lands while the file is being written, whereas a JavaScript mistake only
+ * surfaces after a capture round trip. Annotations are not free for analysis
+ * though — acorn rejects them — so the file is downlevelled here and a source
+ * map carries every diagnostic back to the authored line.
+ */
+function stripTypes(file: string, source: string): StrippedSource {
+  if (!isTypeScript(file)) return { code: source, map: null };
+  try {
+    const result = transformSync(source, {
+      loader: 'ts',
+      format: 'esm',
+      target: 'es2022',
+      sourcefile: file,
+      sourcemap: true,
+      logLevel: 'silent',
+    });
+    return { code: result.code, map: result.map ? new TraceMap(result.map) : null };
+  } catch (error) {
+    const first = (error as { errors?: Array<{ text: string; location?: { line: number; column: number } }> }).errors?.[0];
+    return {
+      code: '',
+      map: null,
+      error: {
+        message: first?.text ?? errorMessage(error),
+        ...(first?.location ? { line: first.location.line, column: first.location.column + 1 } : {}),
+      },
+    };
+  }
+}
+
+/** The replacement for a banned call, phrased as something the author can paste. */
+function forbiddenFix(label: string): string {
+  const fixes: Record<string, string> = {
+    'Math.random': "Use a seeded generator: const rand = api.rng('dots'); const x = rand() * W;",
+    'Date.now': 'Read time from api.t (seconds) or api.frame instead of the wall clock.',
+    'performance.now': 'Read time from api.t (seconds) or api.frame instead of the wall clock.',
+    fetch: "Declare the file in ticktoon.json, then read it with api.img('name') or api.data('name').",
+    'window.fetch': "Declare the file in ticktoon.json, then read it with api.img('name') or api.data('name').",
+    'document.fetch': "Declare the file in ticktoon.json, then read it with api.img('name') or api.data('name').",
+    eval: 'Remove it: film code is analysed before it runs, so it must be statically readable.',
+    require: "Use a relative module instead: import { helper } from './helper.ts'",
+    setTimeout: 'Compute the value from api.t on the frame where it applies.',
+    setInterval: 'Compute the value from api.t on the frame where it applies.',
+    document: 'Film code paints into ctx; the DOM is not part of a frame.',
+    window: 'Film code paints into ctx; the DOM is not part of a frame.',
+    localStorage: 'Put film-wide values in module-scope consts; they live for the whole run.',
+    XMLHttpRequest: "Declare the file in ticktoon.json, then read it with api.data('name').",
+    WebSocket: 'A frame cannot reach the network; declare an asset instead.',
+  };
+  return fixes[label] ?? 'Derive this from frame alone: no clock, no randomness, no I/O.';
+}
+
 function scanSource(file: string, source: string, options: CompileFilmOptions): FilmDiagnostic[] {
   const diagnostics: FilmDiagnostic[] = [];
+  const stripped = stripTypes(file, source);
+  if (stripped.error) {
+    diagnostics.push({
+      code: 'FILM_SYNTAX_ERROR',
+      message: stripped.error.message,
+      severity: 'error',
+      file,
+      ...(stripped.error.line !== undefined ? { line: stripped.error.line, column: stripped.error.column } : {}),
+      fix: 'Annotations are erased with esbuild before the film runs, so fix the syntax above; JSX is not supported.',
+    });
+    return diagnostics;
+  }
+  const sourceMap = stripped.map;
   let ast: AstNode;
   try {
-    ast = parse(source, {
+    ast = parse(stripped.code, {
       ecmaVersion: 'latest',
       sourceType: 'module',
       locations: true,
@@ -209,9 +319,26 @@ function scanSource(file: string, source: string, options: CompileFilmOptions): 
       severity: 'error',
       file,
       ...(location ? { line: location.line, column: location.column + 1 } : {}),
+      fix: 'Annotations are erased with esbuild before the film runs, so fix the syntax above; JSX is not supported.',
     });
     return diagnostics;
   }
+
+  /** Same as atNode, but pulls the position back through the type-erasure map. */
+  const at = (code: string, message: string, node: AstNode | { loc?: SourceLocation }, fix?: string): FilmDiagnostic => {
+    const diagnostic = atNode(code, message, node, file, fix);
+    if (sourceMap && diagnostic.line !== undefined) {
+      const original = originalPositionFor(sourceMap, {
+        line: diagnostic.line,
+        column: Math.max(0, (diagnostic.column ?? 1) - 1),
+      });
+      if (original.line !== null && original.column !== null) {
+        diagnostic.line = original.line;
+        diagnostic.column = original.column + 1;
+      }
+    }
+    return diagnostic;
+  };
 
   const allowedGlobals = new Set([
     ...Object.keys((globals as any).es2022 ?? {}),
@@ -231,29 +358,41 @@ function scanSource(file: string, source: string, options: CompileFilmOptions): 
   for (const reference of globalScope?.through ?? []) {
     const name = reference.identifier.name;
     if (!name || allowedGlobals.has(name)) continue;
-    diagnostics.push(atNode('FILM_UNDEFINED_IDENTIFIER', `Unknown identifier "${name}"`, reference.identifier, file));
+    diagnostics.push(at(
+      'FILM_UNDEFINED_IDENTIFIER',
+      `Unknown identifier "${name}"`,
+      reference.identifier,
+      "Only ctx, api, audio and this file's own declarations are in scope; move shared helpers into a local module and import it.",
+    ));
   }
 
   const resources = new Map((options.resources ?? []).map((resource) => [`${resource.type}:${resource.name}`, resource]));
   walk(ast, (node, functionDepth) => {
     if (node.type === 'VariableDeclaration' && node.kind !== 'const' && functionDepth === 0) {
-      diagnostics.push(atNode(
+      diagnostics.push(at(
         'FILM_MUTABLE_MODULE_STATE',
         'Top-level film state must be const; use per-frame locals for changing values',
         node,
-        file,
+        'Change it to const and compute the changing value inside tick(frame) from api.t, so no frame inherits another frame\'s state.',
       ));
     }
 
     const forbidden = forbiddenApi(node);
-    if (forbidden) diagnostics.push(atNode('FILM_FORBIDDEN_API', `${forbidden} breaks deterministic frame rendering`, node, file));
+    if (forbidden) {
+      diagnostics.push(at(
+        'FILM_FORBIDDEN_API',
+        `${forbidden} breaks deterministic frame rendering`,
+        node,
+        forbiddenFix(forbidden),
+      ));
+    }
 
     if (functionDepth === 0 && isFrameScopedApi(node)) {
-      diagnostics.push(atNode(
+      diagnostics.push(at(
         'FILM_FRAME_API_IN_MODULE_SCOPE',
         'frame/t/rng/img/data/video and audio.sfx are only available while tick(frame) is running',
         node,
-        file,
+        'Move this call inside tick(frame): module scope runs once before any frame exists, so these values have nothing to read.',
       ));
     }
 
@@ -262,11 +401,11 @@ function scanSource(file: string, source: string, options: CompileFilmOptions): 
       const [type, name] = resource;
       if (!resources.has(`${type}:${name}`)) {
         const method = type === 'image' ? 'img' : type;
-        diagnostics.push(atNode(
+        diagnostics.push(at(
           'FILM_RESOURCE_MISSING',
           `api.${method}("${name}") has no matching declared ${type} resource`,
           node,
-          file,
+          `Add it to ticktoon.json:\n  "resources": [{ "type": "${type}", "name": "${name}", "src": "assets/${name}" }]`,
         ));
       }
     }
@@ -373,7 +512,7 @@ function calleeName(node: unknown): string {
   return memberPath(node as AstNode);
 }
 
-function atNode(code: string, message: string, node: AstNode | { loc?: SourceLocation }, file: string): FilmDiagnostic {
+function atNode(code: string, message: string, node: AstNode | { loc?: SourceLocation }, file: string, fix?: string): FilmDiagnostic {
   const location = node.loc?.start;
   return {
     code,
@@ -381,13 +520,16 @@ function atNode(code: string, message: string, node: AstNode | { loc?: SourceLoc
     severity: 'error',
     file,
     ...(location ? { line: location.line, column: location.column + 1 } : {}),
+    ...(fix ? { fix } : {}),
   };
 }
 
-function entryExportsTick(source: string): boolean {
+function entryExportsTick(source: string, file = DEFAULT_ENTRY): boolean {
   if (!source.trim()) return false;
+  const stripped = stripTypes(file, source);
+  if (stripped.error) return true; // The syntax diagnostic is the useful one; do not stack a second error.
   try {
-    const ast = parse(source, { ecmaVersion: 'latest', sourceType: 'module' }) as unknown as AstNode;
+    const ast = parse(stripped.code, { ecmaVersion: 'latest', sourceType: 'module' }) as unknown as AstNode;
     for (const child of ast.body as AstNode[]) {
       if (child.type === 'ExportNamedDeclaration') {
         const declaration = child.declaration as AstNode | undefined;
@@ -407,7 +549,18 @@ function entryExportsTick(source: string): boolean {
 function resolveRelative(specifier: string, importer: string, files: Map<string, string>): string | null {
   const base = path.dirname(importer);
   const candidate = normalizeId(path.join(base, specifier));
-  const variants = [candidate, `${candidate}.mjs`, `${candidate}.js`, path.join(candidate, 'index.mjs'), path.join(candidate, 'index.js')];
+  // Bare specifiers are tried with each extension in turn, so an author can
+  // write './lib/ease' or './lib/ease.ts' and get the same module.
+  const variants = [
+    candidate,
+    `${candidate}.mjs`,
+    `${candidate}.js`,
+    `${candidate}.ts`,
+    `${candidate}.mts`,
+    path.join(candidate, 'index.mjs'),
+    path.join(candidate, 'index.js'),
+    path.join(candidate, 'index.ts'),
+  ];
   return variants.find((variant) => files.has(variant)) ?? null;
 }
 
@@ -430,7 +583,12 @@ function normalizeId(id: string): string {
 function esbuildDiagnostics(error: unknown): FilmDiagnostic[] {
   const failures = (error as { errors?: Array<{ text: string; location?: { file: string; line: number; column: number } }> }).errors;
   if (!Array.isArray(failures)) {
-    return [{ code: 'FILM_BUNDLE_FAILED', message: errorMessage(error), severity: 'error' }];
+    return [{
+      code: 'FILM_BUNDLE_FAILED',
+      message: errorMessage(error),
+      severity: 'error',
+      fix: 'Check the import path and the syntax; only relative imports inside the project are allowed.',
+    }];
   }
   return failures.map((failure) => ({
     code: 'FILM_BUNDLE_FAILED',
@@ -441,6 +599,7 @@ function esbuildDiagnostics(error: unknown): FilmDiagnostic[] {
       line: failure.location.line,
       column: failure.location.column + 1,
     } : {}),
+    fix: 'Check the import path and the syntax at the reported line; only relative imports inside the project are allowed.',
   }));
 }
 

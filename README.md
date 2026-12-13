@@ -34,7 +34,7 @@ Ticktoon is suited to code-authored video and browser applications that need fra
 ## Quick start
 
 ```bash
-npx ticktoon                  # a project: film.mjs, ticktoon.json, AGENTS.md
+npx ticktoon                  # a project: film.ts, ticktoon.json, AGENTS.md
 npx ticktoon shot 1.2 4.6     # frames, as PNG
 npx ticktoon render           # MP4
 ```

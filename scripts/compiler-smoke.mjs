@@ -1,26 +1,30 @@
 import assert from 'node:assert/strict';
 import { compileFilm, locateFilmError } from '../dist/compiler/index.js';
 
+// TypeScript is the default authoring language: annotations are erased before the
+// bundle runs, and every diagnostic must still point at the authored .ts line.
 const files = [
   {
-    path: 'layers/a.mjs',
-    source: `export const PALETTE = { ink: '#111' };\nexport function drawA(ctx, frame) { ctx.fillRect(frame, 0, 1, 1); }\n`,
+    path: 'layers/a.ts',
+    source: `export const PALETTE: Record<string, string> = { ink: '#111' };\nexport function drawA(ctx: CanvasRenderingContext2D, frame: number): void { ctx.fillRect(frame, 0, 1, 1); }\n`,
   },
   {
-    path: 'layers/b.mjs',
-    source: `export const PALETTE = { ink: '#222' };\nexport function drawB(ctx, frame) { ctx.fillRect(frame + 1, 0, 1, 1); }\n`,
+    path: 'layers/b.ts',
+    source: `export function drawB(ctx: CanvasRenderingContext2D, frame: number): void { ctx.fillRect(frame + 1, 0, 1, 1); }\n`,
   },
   {
-    path: 'tick.mjs',
-    source: `import { drawA } from './layers/a.mjs';\nimport { drawB } from './layers/b.mjs';\nexport function tick(frame) { drawA(ctx, frame); drawB(ctx, frame); }\n`,
+    path: 'film.ts',
+    // Both import styles the docs allow: bare, and with the .ts extension.
+    source: `import { drawA } from './layers/a';\nimport { drawB } from './layers/b.ts';\ninterface Props { frame: number }\nexport function tick(frame: Props['frame']): void { drawA(ctx, frame); drawB(ctx, frame); }\n`,
   },
 ];
 
 const compiled = await compileFilm(files);
 assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'));
 assert.ok(compiled.code.includes('var tick = __ticktoonFilm.tick;'));
+assert.ok(!compiled.code.includes('interface Props'), 'type declarations must not reach the bundle');
 assert.ok(compiled.sourceMap);
-assert.ok(JSON.parse(compiled.sourceMap).sources.includes('tick.mjs'));
+assert.ok(JSON.parse(compiled.sourceMap).sources.includes('film.ts'));
 
 const rects = [];
 const ctx = { fillRect: (...args) => rects.push(args) };
@@ -30,8 +34,23 @@ tick(7);
 assert.deepEqual(rects, [[7, 0, 1, 1], [8, 0, 1, 1]]);
 
 const rejected = await compileFilm([{
-  path: 'tick.mjs',
-  source: `const local = api.t;\nlet cursor = 0;\nexport function tick(frame) {\n  Math.random();\n  missingName();\n  api.img('notDeclared');\n}\n`,
+  path: 'film.ts',
+  // The interface pushes the body down five lines, so a diagnostic that reports
+  // the erased line instead of the authored one shows up here.
+  source: `interface Palette {
+  ink: string;
+  paper: string;
+  accent: string;
+  glow: string;
+}
+const local: number = api.t;
+let cursor = 0;
+export function tick(frame: number): void {
+  Math.random();
+  missingName();
+  api.img('notDeclared');
+}
+`,
 }], {
   resources: [{ type: 'image', name: 'declared', src: 'a.png' }],
 });
@@ -42,11 +61,22 @@ assert.ok(codes.has('FILM_MUTABLE_MODULE_STATE'));
 assert.ok(codes.has('FILM_FORBIDDEN_API'));
 assert.ok(codes.has('FILM_UNDEFINED_IDENTIFIER'));
 assert.ok(codes.has('FILM_RESOURCE_MISSING'));
-assert.equal(rejected.diagnostics.find((d) => d.code === 'FILM_FRAME_API_IN_MODULE_SCOPE')?.line, 1);
+
+// A rule an author cannot act on is half a diagnostic, so every error carries one.
+for (const diagnostic of rejected.diagnostics) {
+  assert.ok(diagnostic.fix && diagnostic.fix.length > 0, `${diagnostic.code} has no fix`);
+}
+
+const scope = rejected.diagnostics.find((d) => d.code === 'FILM_FRAME_API_IN_MODULE_SCOPE');
+assert.equal(scope?.line, 7, `module-scope api.t must map to the authored line, got ${scope?.line}`);
+const forbidden = rejected.diagnostics.find((d) => d.code === 'FILM_FORBIDDEN_API');
+assert.equal(forbidden?.line, 10, `Math.random must map to the authored line, got ${forbidden?.line}`);
+const resource = rejected.diagnostics.find((d) => d.code === 'FILM_RESOURCE_MISSING');
+assert.match(resource?.fix ?? '', /ticktoon\.json/, 'resource diagnostics must say where to declare it');
 
 const throwing = await compileFilm([{
-  path: 'tick.mjs',
-  source: `export function tick(frame) {\n  throw new Error('boom');\n}\n`,
+  path: 'film.ts',
+  source: `export function tick(frame: number): void {\n  throw new Error('boom');\n}\n`,
 }]);
 assert.equal(throwing.ok, true);
 const throwingTick = new Function('ctx', 'api', 'audio', `${throwing.code}\nreturn tick;`)({}, {}, {});
@@ -54,7 +84,7 @@ let thrown;
 try { throwingTick(0); } catch (error) { thrown = error; }
 assert.ok(thrown);
 const located = locateFilmError(throwing.sourceMap, thrown);
-assert.equal(located?.file, 'tick.mjs');
+assert.equal(located?.file, 'film.ts');
 assert.equal(located?.line, 2);
 
-console.log('compiler smoke ok: ESM scopes, bundle execution, QA diagnostics and source-map error location');
+console.log('compiler smoke ok: TS erasure, both import styles, ESM scopes, bundle execution, QA diagnostics with fixes and source-mapped positions');

@@ -1,9 +1,9 @@
-# 宿主：一个浏览器，从 `film.mjs` 到 MP4
+# 宿主：一个浏览器，从 `film.ts` 到 MP4
 
-`ticktoon/host` 把浏览器生命周期和静态服务一起收进引擎。接入方只需要一个 `film.mjs`：
+`ticktoon/host` 把浏览器生命周期和静态服务一起收进引擎。接入方只需要一个 `film.ts`：
 
 ```
-npx ticktoon              # 初始化项目：film.mjs / ticktoon.json / AGENTS.md
+npx ticktoon              # 初始化项目：film.ts / ticktoon.json / AGENTS.md
 npx ticktoon shot 1.2 4.6 # 截帧，不需要 dev server
 npx ticktoon render       # 整片导出 MP4
 ```
@@ -21,11 +21,46 @@ npx ticktoon render       # 整片导出 MP4
 | 路径 | 内容 |
 | --- | --- |
 | `/code-page.html`、`/code-page.js` | 引擎自带的渲染页与打包产物 |
-| `/film` | 现场编译 `film.mjs` 得到的 `{ width, height, fps, duration, code, resources }` |
+| `/film` | 现场编译 `film.ts` 得到的 `{ width, height, fps, duration, code, resources }` |
 | `/asset/*` | 项目里的 `assets/`，资源 `src` 在 `/film` 里被改写成同源 URL |
 
 因此接入方不需要 vite、不需要自己写页面、不需要满足任何 DOM 约定。
 `ticktoon.json` 里的资源声明也在这里生效：`api.img('logo')` 拿到的就是 `/asset/assets/logo.svg`。
+
+## 为什么默认是 TypeScript
+
+`film.ts` 里的类型**不上屏**：esbuild 在打包前把标注擦掉，运行时拿到的仍是普通 JS，
+所以类型零运行时成本。收益全在编写期——一个拼错的 API 名或资源名，`npx tsc --noEmit`
+当场报出来，而不用起一次会话、渲染一遍才发现。
+
+`init` 因此生成三个与类型有关的文件：
+
+| 文件 | 作用 | 是否会被覆盖 |
+| --- | --- | --- |
+| `tsconfig.json` | `lib: DOM`、`strict`、`allowImportingTsExtensions` | 否（已存在则保留） |
+| `ticktoon.env.d.ts` | 把 `ctx` / `api` / `audio` 声明为全局（运行时直接调 `tick`，没有 import 可接） | 否 |
+| `ticktoon.resources.d.ts` | 按 `ticktoon.json` 生成 `ResourceMap`，让 `api.img('logo')` 拒绝未声明的名字 | **是，每次 `npx ticktoon` 重写** |
+
+最后一个是派生文件：它必须跟着配置走，否则会出现"配置里有、类型里没有"的漂移。
+所以它每次都被重写，而 `film.ts` 永远不会被动。
+
+类型入口只有一个：
+
+```ts
+import type { FilmApi, FilmAudio, FilmContext, PcmSound } from 'ticktoon/film';
+```
+
+`ticktoon` 主入口也导出同一组类型（来自同一份声明），两者不会描述出不同的 API。
+
+编译期诊断同样带修复建议。每一条 error 下面都有 `fix:`，写的是可以直接粘的代码：
+
+```
+film.ts:42:16 FILM_RESOURCE_MISSING api.img("hero") has no matching declared image resource
+  fix: Add it to ticktoon.json:
+         "resources": [{ "type": "image", "name": "hero", "src": "assets/hero" }]
+```
+
+这比文档更省：它不占每次会话的上下文，只在真出错的那一刻出现，而且给的是这个项目里的具体名字。
 
 ## 单例是怎么做到的
 
@@ -45,7 +80,7 @@ agent 每次调用都是一个独立的 Node 进程，所以单例不能放在�
 
 `preview` 运行时会把页面 URL 写进项目的 `.ticktoon/preview.json`。其他命令读到这条记录就**复用它**，
 不再起第二个服务、也不导航窗口——否则预览的自动重载会指向一个已经退出的端口。
-复用前会强制重载一次页面，保证抓到的是磁盘上当前的 `film.mjs`，而不是预览启动时的版本。
+复用前会强制重载一次页面，保证抓到的是磁盘上当前的 `film.ts`，而不是预览启动时的版本。
 
 ## 有头还是无头
 
@@ -104,7 +139,7 @@ window.__ticktoonExport = (options) => exportFilm(film, { three, ...options });
 
 | 命令 | 作用 |
 | --- | --- |
-| `init [目录] [--force]` | 生成 `film.mjs` / `ticktoon.json` / `AGENTS.md`，幂等 |
+| `init [目录] [--force]` | 生成 `film.ts` / `ticktoon.json` / `tsconfig.json` / `ticktoon.env.d.ts` / `ticktoon.resources.d.ts` / `AGENTS.md`，幂等 |
 | `preview` | 打开预览窗口，监听项目文件自动重载 |
 | `shot <时间...> [--out=]` | 每帧存一张 PNG，输出路径、尺寸、页内耗时 |
 | `sheet <时间...> [--columns=] [--cellWidth=]` | 页内拼联系表，回传一张 JPEG |

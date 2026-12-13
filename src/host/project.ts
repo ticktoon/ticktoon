@@ -14,9 +14,9 @@ import { compileFilm, type FilmDiagnostic, type FilmSourceFile } from '../compil
 import type { FilmResourceType } from '../protocol.js';
 
 export const CONFIG_FILE = 'ticktoon.json';
-export const DEFAULT_ENTRY = 'film.mjs';
+export const DEFAULT_ENTRY = 'film.ts';
 
-const SOURCE_EXTENSIONS = new Set(['.mjs', '.js', '.cjs']);
+const SOURCE_EXTENSIONS = new Set(['.ts', '.mts', '.mjs', '.js', '.cjs']);
 const SKIPPED_DIRS = new Set(['node_modules', '.git', '.ticktoon', 'dist', 'out', 'build']);
 
 export interface ResourceDeclaration {
@@ -111,7 +111,10 @@ function formatDiagnostics(diagnostics: FilmDiagnostic[]): string {
     .filter((diagnostic) => diagnostic.severity === 'error')
     .map((diagnostic) => {
       const where = [diagnostic.file, diagnostic.line, diagnostic.column].filter((part) => part !== undefined).join(':');
-      return `${where || 'film'} ${diagnostic.code} ${diagnostic.message}`;
+      const head = `${where || 'film'} ${diagnostic.code} ${diagnostic.message}`;
+      // A fix is printed as its own indented block so multi-line JSON stays pasteable.
+      if (!diagnostic.fix) return head;
+      return `${head}\n  fix: ${diagnostic.fix.split('\n').join('\n       ')}`;
     })
     .join('\n');
 }

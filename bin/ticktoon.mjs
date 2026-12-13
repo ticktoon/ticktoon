@@ -58,8 +58,8 @@ function printUsage() {
     '用法：ticktoon [命令]',
     '',
     '  （不带命令）           初始化当前目录，或报告已有项目的状态',
-    '  init [目录] [--force]  新建项目：film.mjs / ticktoon.json / AGENTS.md',
-    '  preview                打开预览窗口，改 film.mjs 自动重载',
+    '  init [目录] [--force]  新建项目：film.ts / ticktoon.json / tsconfig.json / AGENTS.md',
+    '  preview                打开预览窗口，改 film.ts 自动重载',
     '  shot   <时间...>       截若干帧为 PNG，输出到 .ticktoon/shots',
     '  sheet  <时间...>       截若干帧并拼一张联系表（--columns=3）',
     '  render [--out=a.mp4]   渲染整片并写 MP4',
@@ -76,11 +76,19 @@ function printAccessCard(dir, film) {
     '',
     `接入卡（${path.relative(process.cwd(), dir) || '.'}）`,
     '',
-    '  影片是一个函数：film.mjs 里的 export function tick(frame)',
+    '  影片是一个函数：film.ts 里的 export function tick(frame)',
     '  时间只能由 frame 推导（t = frame / fps），禁止时钟、Math.random、模块级可变状态',
-    '  可用变量只有三个：ctx / api / audio；完整清单见 AGENTS.md',
+    '  ctx / api / audio 是仅有的三个自由变量，类型来自 ticktoon/film',
     '',
-    '  npx ticktoon shot 0.5 3 7.5          自查，出 PNG',
+    '  api.frame  api.t  api.fps  api.d  api.W  api.H  api.cues  api.seed',
+    '  api.rng(id)                         确定性随机，返回 () => number',
+    '  api.img(name)  api.data(name)  api.video(name, sourceTime)',
+    '  api.canvas(w, h)                    离屏画布 { ctx, width, height, blit }',
+    '  api.THREE  api.renderer  api.three(key, opts)  api.model(src, opts)',
+    "  audio.sfx('pcm', { data, rate, gain, pan, loop, dur })",
+    '',
+    '  npx tsc --noEmit                    类型自检，比 render 便宜得多',
+    '  npx ticktoon shot 0.5 3 7.5         自查，出 PNG',
     '  npx ticktoon sheet 0 2 4 6 8 --columns 3',
     '  npx ticktoon render --out out/film.mp4',
     '  npx ticktoon preview                给人看的窗口',
@@ -128,7 +136,7 @@ async function main() {
       if (session.film) {
         process.stdout.write(`  film  ${session.film.width}×${session.film.height} · ${session.film.fps} fps · ${session.film.duration.toFixed(2)}s\n`);
       }
-      process.stdout.write('  改 film.mjs 会自动重载。Ctrl+C 退出（浏览器保留，下次直接复用）\n');
+      process.stdout.write('  改 film.ts 会自动重载。Ctrl+C 退出（浏览器保留，下次直接复用）\n');
 
       let timer = null;
       const watcher = watch(dir, { recursive: true }, (_event, name) => {
