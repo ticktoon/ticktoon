@@ -4,5 +4,16 @@ export type { PlayerOptions } from './player.js';
 export { CodeFilm, silentAudioSink } from './film/code-film.js';
 export type { CodeFilmOptions, FilmApi, FilmAudioSink, FilmCanvas } from './film/code-film.js';
 export type { ThreeLayer, ThreeLayerOptions, ThreeModule, ThreeRenderer } from './film/three-layer.js';
-export { videoResourceFrameKey } from './runtime/video-frames.js';
-export type { VideoFrameSource, VideoFrameSources } from './runtime/video-frames.js';
+export type { ModelAnimationClip, ModelAsset, ModelOptions, ModelParser, Vec3 } from './film/model-manager.js';
+export type { VideoFrameProvider } from './runtime/video-frames.js';
+export { AssetPending } from './runtime/asset-pending.js';
+export { AssetStream } from './runtime/asset-stream.js';
+export type { AssetGroup, AssetStreamOptions, AssetStreamStats } from './runtime/asset-stream.js';
+export { ResourcePool, fontBytes } from './runtime/resource-pool.js';
+export type {
+  DataLoader,
+  FontLoader,
+  ImageLoader,
+  ResourcePoolOptions,
+  ResourcePoolStats,
+} from './runtime/resource-pool.js';

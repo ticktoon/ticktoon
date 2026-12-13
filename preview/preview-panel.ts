@@ -1,10 +1,10 @@
 import { Player } from '../src/player.js';
 import { PreviewAudioMixer } from '../src/io/audio-preview.js';
-import { PreviewVideoMixer } from '../src/io/video-preview.js';
+import { VideoFrameCache } from '../src/io/media/video-frame-cache.js';
 import type { Film, RuntimeFilm } from '../src/protocol.js';
 import { validateFilm } from '../src/runtime/validate.js';
 import type { ThreeModule } from '../src/film/three-layer.js';
-import { loadThree } from './three-loader.js';
+import { filmMayUseThree, loadThree } from './three-loader.js';
 
 const PAGE_TAG = 'ticktoon-preview-page';
 const PANEL_TAG = 'ticktoon-preview-panel';
@@ -27,13 +27,14 @@ const PREVIEW_QUALITY_LABEL = '预览 · 原生尺寸';
 let loadGeneration = 0;
 let player: Player | null = null;
 let audio: PreviewAudioMixer | null = null;
-let video: PreviewVideoMixer | null = null;
+let video: VideoFrameCache | null = null;
 let film: RuntimeFilm | null = null;
 let currentTime = 0;
 let playing = false;
 let raf = 0;
 let playAnchor = 0;
 let drawMs = 0;
+let maxDrawMs = 0;
 
 function clampTime(time: number, duration: number): number {
   return Math.min(duration, Math.max(0, Number.isFinite(time) ? time : 0));
@@ -63,11 +64,10 @@ async function captureFrame(time: number): Promise<{ time: number; width: number
   pause();
   const t = clampTime(time, activeFilm.duration);
   if (t !== currentTime) await seek(t);
-  await video?.settle(t);
   if (player !== activePlayer || film !== activeFilm) {
     throw new Error('Film changed while capturing the frame');
   }
-  renderFrame();
+  await renderFrame();
   const image = await new Promise<Blob>((resolve, reject) => {
     activePlayer.canvas.toBlob((blob) => {
       if (blob) resolve(blob);
@@ -104,39 +104,62 @@ function updateUi(): void {
   seekInput.value = String(currentTime);
   timeLabel.textContent = `${formatTime(currentTime)} / ${formatTime(film.duration)}`;
   const frame = player.frameAt(currentTime);
-  debug.textContent = `${PREVIEW_QUALITY_LABEL} · frame ${frame} / ${film.totalFrames} · api.t ${(frame / film.fps).toFixed(3)} / api.d ${film.duration.toFixed(3)} · draw ${drawMs.toFixed(1)}ms`;
+  const stats = player.resourceStats();
+  debug.textContent = `${PREVIEW_QUALITY_LABEL} · frame ${frame} / ${film.totalFrames} · api.t ${(frame / film.fps).toFixed(3)} / api.d ${film.duration.toFixed(3)} · draw ${drawMs.toFixed(1)}ms · max ${maxDrawMs.toFixed(1)}ms · misses ${stats.misses} · evictions ${stats.evictions}`;
   post('time', { time: currentTime, duration: film.duration });
 }
 
-function renderFrame(): void {
-  if (!player || !film) return;
-  video?.sync(currentTime, playing);
-  const started = performance.now();
-  player.tickAt(currentTime);
-  drawMs = performance.now() - started;
-  updateUi();
+async function renderFrame(): Promise<void> {
+  const activePlayer = player;
+  if (!activePlayer || !film) return;
+  const loadingTimer = setTimeout(() => showOverlay('加载资源 / 准备 3D 场景…'), 120);
+  try {
+    drawMs = await activePlayer.renderAt(currentTime);
+    if (player !== activePlayer) return;
+    maxDrawMs = Math.max(maxDrawMs, drawMs);
+    updateUi();
+    overlay.classList.add('hidden');
+  } catch (error) {
+    if (player === activePlayer) {
+      showOverlay(error instanceof Error ? error.message : String(error), true);
+    }
+    throw error;
+  } finally {
+    clearTimeout(loadingTimer);
+  }
+}
+
+function scheduleRender(): void {
+  void renderFrame().catch((error) => {
+    if (player) post('error', { message: error instanceof Error ? error.message : String(error) });
+  });
 }
 
 function pause(): void {
   cancelAnimationFrame(raf);
   setPlaying(false);
   audio?.sync(currentTime, false);
-  video?.sync(currentTime, false);
 }
 
 function play(): void {
   if (!player || !film || playing) return;
-  if (currentTime >= film.duration) void seek(0);
+  const duration = film.duration;
+  if (currentTime >= duration) void seek(0);
   setPlaying(true);
   playAnchor = performance.now() - currentTime * 1000;
   audio?.sync(currentTime, true, true);
   const frame = (now: number) => {
-    if (!playing || !film) return;
-    currentTime = Math.min(film.duration, (now - playAnchor) / 1000);
-    renderFrame();
-    audio?.sync(currentTime, true);
-    if (currentTime >= film.duration) pause();
-    else raf = requestAnimationFrame(frame);
+    if (!playing) return;
+    currentTime = Math.min(duration, (now - playAnchor) / 1000);
+    void renderFrame().then(() => {
+      if (!playing) return;
+      audio?.sync(currentTime, true);
+      if (currentTime >= duration) pause();
+      else raf = requestAnimationFrame(frame);
+    }).catch((error) => {
+      pause();
+      post('error', { message: error instanceof Error ? error.message : String(error) });
+    });
   };
   raf = requestAnimationFrame(frame);
 }
@@ -144,15 +167,20 @@ function play(): void {
 function scrub(time: number): void {
   if (!player || !film) return;
   currentTime = Math.min(film.duration, Math.max(0, time));
-  renderFrame();
+  scheduleRender();
 }
 
-function seek(time: number): void {
-  if (!player || !film) return;
+async function seek(time: number): Promise<boolean> {
+  if (!player || !film) return false;
   currentTime = Math.min(film.duration, Math.max(0, time));
-  video?.sync(currentTime, playing, true);
-  renderFrame();
+  try {
+    await renderFrame();
+  } catch (error) {
+    post('error', { message: error instanceof Error ? error.message : String(error) });
+    return false;
+  }
   audio?.sync(currentTime, playing, true);
+  return true;
 }
 
 function step(direction: number): void {
@@ -165,13 +193,14 @@ function disposeCurrent(): void {
   pause();
   player?.dispose();
   audio?.dispose();
-  video?.dispose();
+  video?.destroy();
   player = null;
   audio = null;
   video = null;
   film = null;
   currentTime = 0;
   drawMs = 0;
+  maxDrawMs = 0;
   playButton.disabled = true;
   previousButton.disabled = true;
   nextButton.disabled = true;
@@ -182,19 +211,18 @@ async function load(input: Film, showControls: boolean): Promise<void> {
   const generation = ++loadGeneration;
   disposeCurrent();
   controls.style.display = showControls ? '' : 'none';
-  showOverlay('校验 film、加载图片/字体/音频…');
+  showOverlay('校验 film、加载资源并初始化 3D 场景…');
   post('loading');
   let nextPlayer: Player | null = null;
   let nextAudio: PreviewAudioMixer | null = null;
-  let nextVideo: PreviewVideoMixer | null = null;
+  let nextVideo: VideoFrameCache | null = null;
   try {
-    const needsThree = Array.isArray(input?.needs) && input.needs.includes('three');
-    const three = needsThree
+    const three = filmMayUseThree(input)
       ? await loadThree()
       : (globalThis as unknown as { THREE?: ThreeModule }).THREE;
     if (generation !== loadGeneration) return;
     const normalized = validateFilm(input);
-    nextVideo = new PreviewVideoMixer(normalized, renderFrame);
+    nextVideo = new VideoFrameCache();
     nextAudio = new PreviewAudioMixer(normalized, (error) => {
       post('audio-error', { message: error instanceof Error ? error.message : String(error) });
     });
@@ -207,13 +235,15 @@ async function load(input: Film, showControls: boolean): Promise<void> {
     nextPlayer = new Player(normalized, {
       canvasFactory: surface,
       ...(three ? { three } : {}),
-      videoSources: nextVideo.videoSources,
+      videoProvider: nextVideo,
     });
-    await Promise.all([nextPlayer.ready, nextAudio.ready, nextVideo.ready]);
+    // Let the loading overlay paint before synchronous shader compilation.
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await Promise.all([nextPlayer.ready, nextAudio.ready]);
     if (generation !== loadGeneration) {
       nextPlayer.dispose();
       nextAudio.dispose();
-      nextVideo.dispose();
+      nextVideo.destroy();
       return;
     }
     player = nextPlayer;
@@ -226,13 +256,13 @@ async function load(input: Film, showControls: boolean): Promise<void> {
     nextButton.disabled = false;
     seekInput.disabled = false;
     currentTime = 0;
-    renderFrame();
+    await renderFrame();
     overlay.classList.add('hidden');
     post('loaded', { duration: normalized.duration, width: normalized.width, height: normalized.height });
   } catch (error) {
     nextPlayer?.dispose();
     nextAudio?.dispose();
-    nextVideo?.dispose();
+    nextVideo?.destroy();
     if (generation !== loadGeneration) return;
     const message = error instanceof Error ? error.message : String(error);
     showOverlay(message, true);

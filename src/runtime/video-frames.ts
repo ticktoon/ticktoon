@@ -1,16 +1,14 @@
 /**
- * Synchronous decoded-frame lookup. Hosts decode asynchronously and publish the
- * frame for the current instant before calling tick, so film code can read it.
- */
-export type VideoFrameSource = (sourceTime: number) => CanvasImageSource | null;
-export type VideoFrameSources = Record<string, VideoFrameSource>;
-
-/**
- * Frame-source key for a video declared in the film's resources.
+ * Host-owned asynchronous video decoding behind a synchronous tick.
  *
- * A film is the only scope there is, so the name alone identifies the source;
- * two declarations of one name are rejected when resources are validated.
+ * `frame()` must return a ready decoded frame for the exact source time or
+ * null. On a miss, `load()` starts fetch/seek/decode outside tick and resolves
+ * only after `frame()` can return the requested image. Source times are integer
+ * microseconds derived from the explicit `api.video(name, sourceTime)` argument.
  */
-export function videoResourceFrameKey(name: string): string {
-  return JSON.stringify(['resource', name]);
+export interface VideoFrameProvider {
+  frame(src: string, sourceTimeUs: number): CanvasImageSource | null;
+  load(src: string, sourceTimeUs: number): Promise<void>;
+  /** Optional: evict after a complete frame, never between attempts of that frame. */
+  endFrame?(): void;
 }

@@ -1,5 +1,7 @@
+import assert from 'node:assert/strict';
 import { validateFilm } from '../dist/runtime/validate.js';
 import { CodeFilm } from '../dist/film/code-film.js';
+import { Player } from '../dist/player.js';
 
 const noop = () => {};
 function makeCtx() {
@@ -17,9 +19,10 @@ function makeCtx() {
   });
 }
 
-let setups = 0;
 const seen = [];
 const events = [];
+globalThis.__setups = 0;
+globalThis.__seen = seen;
 
 const film = validateFilm({
   width: 100,
@@ -27,36 +30,275 @@ const film = validateFilm({
   fps: 30,
   duration: 1,
   code: `
-    const box = api.cache('box', () => { globalThis.__setups += 1; return { v: 7 }; });
-    globalThis.__seen.push([api.frame, api.t, api.rng('a')(), box.v]);
-    audio.sfx('tick', { frame: api.frame });
-    // history guard: reading a previous frame must be impossible here
+    globalThis.__setups += 1;
+    const box = { v: 7 };
+    function tick(frame) {
+      globalThis.__seen.push([frame, api.t, api.rng('a')(), box.v]);
+      audio.sfx('tick', { frame });
+    }
   `,
 });
-globalThis.__setups = 0;
-globalThis.__seen = seen;
 
 const code = new CodeFilm(film, {
   canvasFactory: (w, h) => ({ width: w, height: h, getContext: () => makeCtx() }),
-  audio: { beginBlock(frame) { events.push(['block', frame]); }, sfx(type, params) { events.push([type, params]); } },
+  audio: { beginBlock(frame) { events.push(['block', { frame }]); }, sfx(type, params) { events.push([type, params]); } },
 });
 
 await code.prepare();
-console.log('totalFrames', film.totalFrames);
+assert.equal(film.totalFrames, 30);
+assert.equal(globalThis.__setups, 1, 'factory must evaluate once during prepare');
 
 code.tick(0);
 code.tick(10);
 code.tick(29);
-
-console.log('setups (must be 1):', globalThis.__setups);
-console.log('samples', JSON.stringify(seen));
-console.log('events', JSON.stringify(events));
+assert.equal(globalThis.__setups, 1, 'ticks must not re-evaluate top-level declarations');
 
 const again = [];
 globalThis.__seen = again;
 code.tick(10);
-console.log('determinism at frame 10:', JSON.stringify(again[0]) === JSON.stringify(seen[1]));
+assert.deepEqual(again[0], seen[1], 'the same frame must produce the same values');
+assert.deepEqual(events.map(([name, value]) => [name, value?.frame]), [
+  ['block', 0], ['tick', 0],
+  ['block', 10], ['tick', 10],
+  ['block', 29], ['tick', 29],
+  ['block', 10], ['tick', 10],
+]);
 
-try { code.tick(30); console.log('FAIL: frame 30 accepted'); } catch (e) { console.log('bounds ok:', e.message.slice(0, 60)); }
-try { code.tick(1.5); console.log('FAIL: fractional frame accepted'); } catch (e) { console.log('integer ok:', e.message.slice(0, 60)); }
+assert.throws(() => code.tick(30), /outside \[0, 29\]/);
+assert.throws(() => code.tick(1.5), /integer/);
 code.dispose();
+
+const earlyTime = validateFilm({
+  width: 100,
+  height: 50,
+  duration: 1,
+  code: `const t = api.t; function tick(frame) {}`,
+});
+const early = new CodeFilm(earlyTime, {
+  canvasFactory: (w, h) => ({ width: w, height: h, getContext: () => makeCtx() }),
+});
+await assert.rejects(early.prepare(), /api\.frame and api\.t are only available inside tick/);
+early.dispose();
+
+const loads = [];
+const committedSfx = [];
+const blockAttempts = [];
+const resourcePlayer = new Player({
+  width: 100,
+  height: 50,
+  duration: 1,
+  resources: [
+    { type: 'data', name: 'a', src: 'a.bin' },
+    { type: 'data', name: 'b', src: 'b.bin' },
+  ],
+  code: `
+    function tick(frame) {
+      audio.sfx('tick', { frame });
+      if (frame === 0) api.data('a');
+      if (frame === 1) api.data('b');
+      if (frame === 2) api.data('a');
+    }
+  `,
+}, {
+  canvasFactory: (w, h) => ({ width: w, height: h, getContext: () => makeCtx() }),
+  maxBytes: 8,
+  dataLoader: async (resource) => {
+    loads.push(resource.name);
+    return new Uint8Array(6);
+  },
+  audio: {
+    beginBlock(frame) { blockAttempts.push(frame); },
+    sfx(type, params) { committedSfx.push([type, params.frame]); },
+  },
+});
+await resourcePlayer.ready;
+assert.deepEqual(loads, [], 'data must not load during prepare');
+await resourcePlayer.render(0);
+await resourcePlayer.render(1);
+await resourcePlayer.render(2);
+assert.deepEqual(loads, ['a', 'b', 'a'], 'evicted data must reload on demand');
+assert.deepEqual(committedSfx, [['tick', 0], ['tick', 1], ['tick', 2]], 'failed attempts must not commit SFX');
+assert.equal(blockAttempts.length, 6, 'each miss and successful attempt starts a block');
+const stats = resourcePlayer.resourceStats();
+assert.equal(stats.misses, 3);
+assert.equal(stats.hits, 3);
+assert.equal(stats.evictions, 2);
+assert.equal(stats.peakBytes, 12);
+assert.equal(stats.bytes, 6);
+resourcePlayer.dispose();
+
+const videoLoads = [];
+const readyVideoTimes = new Set();
+const videoPlayer = new Player({
+  width: 100,
+  height: 50,
+  duration: 1,
+  resources: [
+    { type: 'video', name: 'a', src: 'clip.mp4' },
+    { type: 'video', name: 'b', src: 'clip.mp4' },
+  ],
+  code: `function tick(frame) {
+    api.video('a', 1.25);
+    api.video('b', 1.25);
+  }`,
+}, {
+  canvasFactory: (w, h) => ({ width: w, height: h, getContext: () => makeCtx() }),
+  videoProvider: {
+    frame(src, timeUs) {
+      assert.equal(src, 'clip.mp4');
+      return readyVideoTimes.has(timeUs) ? {} : null;
+    },
+    async load(src, timeUs) {
+      videoLoads.push([src, timeUs]);
+      readyVideoTimes.add(timeUs);
+    },
+  },
+});
+await videoPlayer.ready;
+await videoPlayer.render(0);
+assert.deepEqual(videoLoads, [['clip.mp4', 1_250_000]], 'two names for one src share a decoded source time');
+videoPlayer.dispose();
+
+assert.throws(() => validateFilm({
+  width: 100,
+  height: 50,
+  duration: 1,
+  resources: [{ type: 'video', name: 'a', src: 'clip.mp4', start: 2 }],
+  code: 'function tick(frame) {}',
+}), /resource\.start was removed/);
+
+globalThis.Image = class FakeImage {
+  set src(value) {
+    this._src = value;
+    this.naturalWidth = 4;
+    this.naturalHeight = 4;
+    queueMicrotask(() => this.onload?.());
+  }
+  get src() { return this._src; }
+};
+const imagePlayer = new Player({
+  width: 100,
+  height: 50,
+  duration: 1,
+  resources: [{ type: 'image', name: 'logo', src: 'logo.png' }],
+  code: `function tick(frame) { ctx.drawImage(api.img('logo'), 0, 0); }`,
+}, { canvasFactory: (w, h) => ({ width: w, height: h, getContext: () => makeCtx() }) });
+await imagePlayer.ready;
+await imagePlayer.render(0);
+assert.equal(imagePlayer.resourceStats().hits, 1, 'default image loader must set src and resolve');
+imagePlayer.dispose();
+delete globalThis.Image;
+
+const groupBuilds = { a: 0, b: 0, c: 0 };
+const groupDisposals = [];
+const groupPlayer = new Player({
+  width: 100,
+  height: 50,
+  duration: 1,
+  code: `function tick(frame) {
+    const id = frame === 0 ? 'a' : frame === 1 ? 'b' : frame === 2 ? 'c' : 'a';
+    api.assets.use(id);
+  }`,
+}, {
+  canvasFactory: (w, h) => ({ width: w, height: h, getContext: () => makeCtx() }),
+  highWaterBytes: 20,
+  lowWaterBytes: 12,
+  groups: ['a', 'b', 'c'].map((id) => ({
+    id,
+    bytes: 10,
+    build: () => { groupBuilds[id] += 1; return { id }; },
+    dispose: () => { groupDisposals.push(id); },
+  })),
+});
+await groupPlayer.ready;
+await groupPlayer.render(0);
+await groupPlayer.render(1);
+assert.equal(groupPlayer.assetStats().bytes, 20);
+await groupPlayer.render(2);
+let groupStats = groupPlayer.assetStats();
+assert.equal(groupStats.bytes, 10);
+assert.equal(groupStats.evictions, 2);
+assert.deepEqual(groupDisposals.sort(), ['a', 'b']);
+await groupPlayer.render(3);
+groupStats = groupPlayer.assetStats();
+assert.equal(groupBuilds.a, 2);
+assert.equal(groupStats.builds, 4);
+assert.equal(groupStats.peakBytes, 30);
+groupPlayer.dispose();
+
+class FakeScene {
+  constructor() { this.children = []; }
+  add(object) { this.children.push(object); }
+  remove(object) { this.children = this.children.filter((child) => child !== object); }
+  traverse(callback) { for (const child of this.children) callback(child); }
+}
+class FakeCamera {
+  constructor() { this.position = { set() {} }; }
+  lookAt() {}
+  updateProjectionMatrix() {}
+}
+class FakeRenderer {
+  constructor() { this.domElement = { width: 100, height: 50 }; }
+  setPixelRatio() {} setSize() {} setViewport() {} setScissor() {} setScissorTest() {}
+  setClearColor() {} render() {} compile() {} dispose() {} forceContextLoss() {}
+}
+class FakeMixer {
+  static last = null;
+  constructor() { this.time = null; FakeMixer.last = this; }
+  stopAllAction() {}
+  clipAction() {
+    return { reset() {}, setLoop() {}, play() {}, clampWhenFinished: false };
+  }
+  setTime(time) { this.time = time; return this; }
+}
+const fakeThree = {
+  Scene: FakeScene,
+  PerspectiveCamera: FakeCamera,
+  WebGLRenderer: FakeRenderer,
+  Color: class {},
+  AnimationMixer: FakeMixer,
+  LoopRepeat: 2200,
+  LoopOnce: 2201,
+  HemisphereLight: class { constructor() { this.position = { set() {} }; } },
+  DirectionalLight: class { constructor() { this.position = { set() {} }; } },
+};
+const modelCanvas = { width: 100, height: 50 };
+const modelCtx = makeCtx(modelCanvas);
+modelCanvas.getContext = () => modelCtx;
+let modelParses = 0;
+const modelPlayer = new Player({
+  width: 100,
+  height: 50,
+  duration: 10,
+  code: `function tick(frame) {
+    api.model('city.glb', { animation: 'walk', start: 2, offset: 0.5 });
+  }`,
+}, {
+  three: fakeThree,
+  canvasFactory: () => modelCanvas,
+  dataLoader: async () => new Uint8Array([1, 2, 3]),
+  modelParser: async () => {
+    modelParses += 1;
+    return {
+      root: {
+        position: { set() {} },
+        rotation: { set() {} },
+        scale: { set() {}, setScalar() {} },
+        traverse() {},
+      },
+      animations: [{ name: 'walk', duration: 2 }],
+    };
+  },
+});
+await modelPlayer.ready;
+await modelPlayer.render(0);
+assert.equal(FakeMixer.last.time, 0);
+await modelPlayer.render(90);
+assert.equal(FakeMixer.last.time, 1.5);
+await modelPlayer.render(90);
+assert.equal(FakeMixer.last.time, 1.5);
+assert.equal(modelParses, 1);
+assert.equal(modelPlayer.assetStats().builds, 1);
+modelPlayer.dispose();
+
+console.log('smoke ok: factory once, global frame api, deterministic repeat, audio retry rollback, raw/video LRU, group rebuild, one-line model loading, bounds and scope guard');

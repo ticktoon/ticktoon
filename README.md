@@ -19,7 +19,7 @@
 
 **Ticktoon is a Canvas-native video rendering engine for AI authoring.**
 
-`tick(t)` renders Canvas frames directly into the encoder and exports MP4 video in the browser.
+One absolute timeline, one `tick(frame)`. Ticktoon renders Canvas frames directly into the encoder and exports MP4 video in the browser.
 
 Ticktoon is suited to code-authored video and browser applications that need frame-level control and the same rendering path for preview and export.
 
@@ -27,19 +27,19 @@ Ticktoon is suited to code-authored video and browser applications that need fra
   <a href="https://ticktoon.github.io/ticktoon/examples/"><img alt="Try the live demo" src="https://img.shields.io/badge/Live_Demo-Try_it_now-27C9A5?style=for-the-badge&amp;logo=googlechrome&amp;logoColor=white" height="32"></a>
 </p>
 
-**Examples** — preview, frame-step, export MP4, and inspect the complete scene code ([examples source](https://github.com/ticktoon/ticktoon/tree/main/examples)):
+**Examples** — preview, frame-step, export MP4, and inspect the complete film code ([examples source](https://github.com/ticktoon/ticktoon/tree/main/examples)):
 
 ![Ticktoon examples showing video preview, playback controls, and scene source code](https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/example_snapshot.jpg)
 
 ## What you can build with it
 
-**A frame is a canvas drawn by a function of time.** A scene is code, and that code is a function that only knows time: hand it a `t`, it paints that one frame onto the canvas and returns. Watch a finished film slowly enough and it is just a series of `t` values asked one after another. No keyframes, no timeline object — `Math.sin(t)` is the animation.
+**A frame is a canvas drawn by a function of absolute time.** A film factory is evaluated once, then `tick(frame)` paints each frame onto the same canvas and returns. Helper functions and `imp` draw units can split the code by layer or behavior, but they share one global `api.t`; there are no scene-local clocks or setup/dispose lifecycles.
 
-**Need depth? Add a 3D layer.** Some shots want real 3D. Add a three.js layer: build it once in setup — geometry, camera, lights — then every frame takes the same `t` and composites that layer onto the canvas as a rectangle, under or over the 2D work. Setup runs once; frames only draw. Tone mapping, shadows and pixel ratio are set on the shared renderer directly.
+**Need depth? Add a 3D layer.** Inject three.js, create a layer through `api.three(key)`, and update its camera, objects, and uniforms from absolute time. All layers share one WebGLRenderer and composite into the 2D canvas stream.
 
-**Let Blender make what goes in it.** Model it, paint the textures, export a `.glb`. Register the file by name in the storyboard's `resources`. Scene code reads the bytes once at setup, parses them into meshes and textures, and puts them in the three.js scene. Frames still take `t`.
+**Resources stay synchronous in frame code.** Images, raw data, and decoded video frames are read by name inside `tick`. Missing resources load outside the synchronous frame path and the same frame is retried; bounded caches make arbitrary seeking practical.
 
-**Same shape at every level** — a `t` and a canvas; a 3D layer if the shot needs depth; assets from Blender if the 3D needs them. Adding layers never changes the contract: given a `t`, paint one frame.
+**Same shape at every level** — one context, one global frame coordinate, and ordinary drawing functions. File layout, imports, and dispatch are source-level concerns; the runtime remains one simple execution unit.
 
 ## Key advantages
 
@@ -49,18 +49,20 @@ Ticktoon is suited to code-authored video and browser applications that need fra
 
 ## How it differs
 
-| | Scene model | Path before encoding |
+| | Authoring model | Path before encoding |
 |---|---|---|
 | **Remotion** | React / DOM | Page screenshots, or DOM redrawn to Canvas before encoding |
 | **HyperFrames** | HTML / CSS | Frame-by-frame screenshots before encoding |
-| **Ticktoon** | Canvas scene code | `tick(t)` directly produces Canvas frames and sends them into encoding |
+| **Ticktoon** | One film, absolute-time Canvas code | `tick(frame)` directly produces Canvas frames and sends them into encoding |
 
 ## Documentation
 
 - **Engine usage and installation:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.zh-CN.md)
-- **Writing scene code:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/scene.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/scene.zh-CN.md)
+- **Internals and resource model:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/internals.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/internals.zh-CN.md)
+- **Protocol types:** [`src/protocol.ts`](src/protocol.ts)
+- **Multi-file compiler and source-map diagnostics:** `ticktoon/compiler`
 
-**Ticktoon is a stable Canvas rendering core.** The content protocol stays at **v1.0** and is checked at load time. The engine API follows semver: additions ship in minor releases, and a change that alters an existing return type only ships as a major. See [protocol and preview integration](https://github.com/ticktoon/ticktoon/blob/main/docs/spec/v1.0.md) ([简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/spec/v1.0.zh-CN.md));
+**Ticktoon 3.0 is currently a prerelease on the `next` tag.** The protocol version is `3.0` and is validated at load time. The engine remains a focused Canvas rendering core; style packages, voice-over, captions, and production workflows belong above it.
 
 Style packages, voice-over, captions, and the complete AI production workflow live in the sibling [ticktoon-skill](https://github.com/ticktoon/ticktoon-skill).
 

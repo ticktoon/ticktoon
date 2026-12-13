@@ -1,6 +1,6 @@
 import { exportFilm, type ExportOptions } from '../src/io/export.js';
 import type { Film } from '../src/protocol.js';
-import { loadThree } from './three-loader.js';
+import { filmMayUseThree, loadThree } from './three-loader.js';
 
 interface ExportWindow extends Window {
   __TICKTOON_READY__?: boolean;
@@ -16,8 +16,7 @@ const host = window as ExportWindow;
 try {
   host.__ticktoonExport = async (film, options) => {
     const input = film as Film;
-    const needsThree = Array.isArray(input?.needs) && input.needs.includes('three');
-    const three = needsThree ? await loadThree() : undefined;
+    const three = filmMayUseThree(input) ? await loadThree() : undefined;
     return exportFilm(film, { ...options, ...(three ? { three } : {}) });
   };
   host.__TICKTOON_READY__ = true;

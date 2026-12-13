@@ -2,7 +2,7 @@
 
 **English** | [简体中文](engine.zh-CN.md)
 
-This guide is for developers integrating Ticktoon into a browser application. It covers installation, frame rendering, MP4 export, and preview integration. For complete field definitions, see the [content protocol](spec/v1.0.md); architecture and implementation details are in [Internals](internals.md).
+This guide is for developers integrating Ticktoon directly into a browser application. The authoritative field types are [`src/protocol.ts`](../src/protocol.ts); implementation notes are in [Internals](internals.md).
 
 ## 1. Install and environment
 
@@ -12,135 +12,168 @@ npm install ticktoon
 
 - Rendering and export run in the browser and require Canvas and WebCodecs. Chrome 120+ is the verified baseline.
 - Building from the repository requires Node.js 20+.
-- Three.js is not bundled into the main entry; the host injects it only for scenes that use 3D layers.
+- Three.js is not bundled into the main entry; the host injects it when using 3D layers.
+- `ticktoon/compiler` is a Node-only multi-file compiler and diagnostics entry. It never enters the browser runtime.
 
-If you want the complete AI video workflow with voice-over, captions, and review instead of integrating the engine yourself, use [`ticktoon-skill`](https://github.com/ticktoon/ticktoon-skill).
+## 2. Film model
 
-## 2. Run the examples
+A `Film` contains `width`, `height`, `fps`, `duration`, `code`, and optional `background`, `seed`, `cues`, `resources`, and `audio`.
 
-[`examples`](../examples/) is a standalone example package with a complete composition, playback, frame stepping, timeline scrubbing, and browser-side MP4 export.
+There is no scene list, scene start, or scene-relative time. The film has one absolute frame coordinate:
 
-```bash
-# Build dist at the repository root
-git clone https://github.com/ticktoon/ticktoon.git
-cd ticktoon
-npm install
-npm run build
-
-# Start the example
-cd examples
-npm install
-npm run dev
+```text
+t = frame / fps
 ```
 
-Open `http://localhost:5180`. Key files:
+`code` is a **film factory body**, evaluated once after resident fonts are ready. It must declare:
 
-- `examples/src/scenes.ts`: composition, scene code, image and font resources.
-- `examples/src/main.ts`: complete use of `CanvasCompositor`, playback controls, and `exportComposition`.
-
-## 3. Composition model
-
-A composition has top-level `width`, `height`, `fps`, `duration`, `scenes`, and optional `audio`.
-
-- `scenes` are ordered, contiguous, full-frame scenes. Each scene uses scene-relative time, and durations must sum to the total composition duration.
-- `audio` is a flat event list on the absolute timeline rather than being split by scene.
-- Images, fonts, video frames, and raw data files are declared through each scene's `resources` and read synchronously inside the frame function. Data arrives as bytes; the engine never parses it.
-- Captions, titles, and other overlays are compiled into the scene by the upper layer; they are not additional runtime tracks or layer types.
-
-See [Protocol v1.0](spec/v1.0.md) for complete types, resource fields, and preview protocol.
-
-## 4. Render individual frames
-
-```ts
-import { CanvasCompositor } from 'ticktoon';
-
-const compositor = new CanvasCompositor(composition);
-await compositor.ready; // Validate and preload scene resources
-
-document.body.append(compositor.canvas);
-const frame = compositor.tick(3.25); // Synchronously draw the frame at 3.25 seconds
-
-// When preview is no longer needed:
-compositor.dispose();
+```js
+function tick(frame) {
+  const t = api.t; // absolute film seconds
+  // paint the current frame
+}
 ```
 
-Notes:
+Top-level constants, ordinary functions, and device handles are created once. `api.frame`, `api.t`, randomness, image/data/video reads, and `audio.sfx` are available only while a frame is running. Do not retain the previous frame time, a local beat progress, or accumulated simulation state.
 
-- Always await `compositor.ready` before calling `tick(t)`.
-- Every `tick(t)` redraws the same Canvas. The return value is that Canvas; copy it if you need to retain a historical frame.
-- `t` is absolute composition time, not scene-relative time.
-- See [`CanvasCompositorOptions`](../src/compositor/canvas-compositor.ts) for Three injection, video frame sources, render scale, and canvas-factory options.
-
-## 5. Export MP4
+## 3. Playback and seeking
 
 ```ts
-import { exportComposition } from 'ticktoon/io';
+import { Player } from 'ticktoon';
 
-const stream = await exportComposition(composition, {
+const player = new Player(film, { three });
+await player.ready; // validate, prepare fonts, evaluate the factory once
+
+document.body.append(player.canvas);
+
+// Recommended: wait for missing images/data/video and retry the same frame
+const drawMs = await player.render(216);
+await player.renderAt(7.2);
+
+// Low-level synchronous entry, once all required resources are resident
+player.tick(216);
+
+player.dispose();
+```
+
+`tick(frame)` is synchronous and returns void. On a cache miss it throws the internal `AssetPending` signal. `render()` awaits the load and retries; direct `tick()` callers must handle that themselves. Render requests are serialized in invocation order. The returned value is the successful synchronous draw time, excluding resource waits.
+
+Use `frameAt(seconds)` and `secondsAt(frame)` for conversion. Frames must be integers in `[0, totalFrames - 1]`.
+
+## 4. Resources
+
+```ts
+const film = {
+  // ...
+  resources: [
+    { type: 'image', name: 'logo', src: '/assets/logo.png' },
+    { type: 'data', name: 'map', src: '/assets/map.json' },
+    { type: 'video', name: 'clip', src: '/assets/clip.mp4' },
+  ],
+};
+```
+
+Read them directly inside `tick`:
+
+```js
+const image = api.img('logo');
+const bytes = api.data('map');
+const videoFrame = api.video('clip', 3.5); // source-video time, not film time
+```
+
+- Images and data load on first use; fonts load before `ready` and stay resident.
+- A miss never returns null or draws a fallback. `render()` waits and retries.
+- `data` is always raw `Uint8Array`; the engine does not infer JSON, CSV, HDR, or GLB formats.
+- Video shares decoders and decoded-frame caches by `(src, sourceTime)` across windows and layers.
+- Images/data use a bounded LRU (2 GiB default, configurable with `maxBytes`). Video frames default to 512 MiB and accept `videoCacheBytes`.
+- `player.resourceStats()` reports `bytes / peakBytes / hits / misses / evictions`.
+
+## 5. Audio
+
+`film.audio` is a flat list of audio-file events on the absolute timeline:
+
+```ts
+{ src: '/audio/voice.mp3', at: 0.5, duration: 12, role: 'narration' }
+```
+
+Export reads the corresponding blocks and mixes them.
+
+Sound can also be authored in code as raw PCM. The engine ships no sounds and no presets: the film writes a mono `Float32Array` and triggers it inside `tick()`:
+
+```ts
+const hit = new Float32Array(48000 * 0.5);
+// ...fill `hit` with your own synthesis...
+audio.sfx('pcm', { data: hit, rate: 48000, gain: 0.3 });
+```
+
+`pcm` params: `data` (mono `Float32Array`), `rate` (default 48000), `gain`, `pan` (-1..1), `dur` (seconds, defaults to the buffer length), `loop` (repeat the buffer until `dur`). The engine resamples to 48 kHz, applies a 5 ms tail fade, schedules the event in the browser preview through `createPreviewAudioSink()` (from `ticktoon/io`, passed to `Player` as `audio`) and slices it into the export mix. Recordings and other sample assets belong to the project, not the engine: load them with `api.data()` or generate them in code. The engine detects the `audio.sfx(` call and makes export allocate the audio track. SFX from a failed frame attempt are buffered and committed only after that frame succeeds, so load-and-retry does not duplicate effects.
+
+Audio is AAC-LC, 48 kHz, stereo, 128 kbps. fps must divide 48000 so every frame maps to an integer audio block.
+
+## 6. MP4 export
+
+```ts
+import { exportFilm } from 'ticktoon/io';
+
+const stream = await exportFilm(film, {
   quantizer: 20,
+  resourceCacheBytes: 2 * 1024 ** 3,
+  videoCacheBytes: 512 * 1024 ** 2,
   onProgress: (progress) => console.log(progress),
+  onFrame: ({ frame, time, drawMs }) => console.log({ frame, time, drawMs }),
 });
 
-// stream is ReadableStream<Uint8Array>; the host supplies writable:
 await stream.pipeTo(writable);
 ```
 
-`writable` is a Web `WritableStream` supplied by the browser host, such as a file-save, upload, or another output destination. See [`examples/src/main.ts`](../examples/src/main.ts) for a complete browser download implementation.
+`writable` is a browser-provided `WritableStream`. See [`examples/src/main.ts`](../examples/src/main.ts) for a complete download implementation. Rendering starts when the stream is first read. Cancel, error, and completion all clean up players, decoders, temporary files, and encoders.
 
-`exportComposition()` creates an independent export session and returns an MP4 byte stream. Frame rendering starts when the stream is first pulled. Completion, cancellation, and errors all enter cleanup paths. See [`ExportOptions`](../src/io/export.ts) for every option.
+Other options include `bitrate`, `quantizer`, `videoCodec`, `three`, `onVideoEncoder`, `onAudioEncoder`, `onStorageBackend`, and `onStorageFallback`. MP4 uses `fastStart: 'reserve'`; temporary files prefer OPFS and fall back to paged memory.
 
-## 6. Encoding, storage, and diagnostics
+## 7. Multi-file compilation and QA
 
-Common export options:
+`ticktoon/compiler` is Node-only. It bundles ordinary ESM files into one film factory body and emits a standard source map:
 
-- `quantizer`: defaults to `20`, prioritizing quality while bitrate varies with visual complexity.
-- `bitrate`: with `bitrate` alone, selects bitrate-oriented encoding; when both `quantizer` and `bitrate` are supplied, bitrate is only the fallback if QP is unavailable.
-- `quantizer: null`: forces automatic bitrate mode.
-- `videoCodec`: accepts a complete codec string; HEVC, VP9, and AV1 support depends on the browser.
-- `onProgress`: export progress.
-- `onFrame`: current time and per-frame draw duration.
-- `onVideoEncoder` / `onAudioEncoder`: actual video and audio encoding backends.
-- `onStorageBackend` / `onStorageFallback`: temporary storage backend and fallback reason.
+```ts
+import { compileFilm, locateFilmError } from 'ticktoon/compiler';
 
-Audio is always AAC-LC at 48 kHz, stereo, 128 kbps. If native `AudioEncoder` is unavailable, the WASM encoding backend is loaded on demand. Export never invokes an external FFmpeg CLI or performs post-export transcoding.
+const result = await compileFilm(files, {
+  entry: 'tick.mjs',
+  resources: film.resources,
+  hostGlobals: ['TT', 'FONTS'],
+});
 
-MP4 uses `fastStart: 'reserve'` and temporary files go to OPFS first, with paged memory as a fallback. Quota and unknown I/O errors fail the export instead of silently consuming more memory. The composition is validated before export; invalid input fails directly.
+if (!result.ok) {
+  console.error(result.diagnostics);
+} else {
+  film.code = result.code;
+  film.sourceMap = result.sourceMap;
+}
+```
 
-See [Internals](internals.md) for encoding parameters, OPFS, cleanup policy, and internal module design.
+The compiler checks syntax, unresolved identifiers, external npm imports, forbidden nondeterministic APIs, mutable module state, frame access at module scope, and literal resource references. `locateFilmError(sourceMap, error)` maps a generated `new Function` stack frame back to the original file and line.
 
-## 7. Write scene code
+## 8. Three.js
 
-Scene code draws through `ctx`, reads scene-relative time from `api.t`, and reads declared resources by name:
+With a host-injected `three` module, film code can use `api.THREE`, `api.renderer`, and `api.three(key, options)`. The WebGLRenderer is created lazily on the first `api.three()`, `api.model()`, or `api.renderer` access. For a standard GLB, use the one-line `api.model('city.glb', options)`: the engine owns the default layer, loading/parsing, drawing, and group LRU; no `layer` argument is required. Single-clip animation follows absolute film time:
 
-- `api.img(name)` — a decoded image.
-- `api.video(name)` — the decoded frame of a video resource at the current scene time.
-- `api.data(name)` — raw `Uint8Array`. The engine does not decode, parse or guess: a GLB, an HDR, a CSV and a JSON all arrive the same way. Turning bytes into something usable is the scene's own business, e.g. `new TextDecoder().decode(api.data('map'))`.
+```js
+api.model('hero.glb', {
+  animation: 'walk', // clip name or index
+  start: 2,          // start time on the global film timeline
+  offset: 0,
+  speed: 1,
+  loop: true,
+})
+```
 
-Core constraints:
+The engine calls `mixer.setTime()` each frame rather than accumulating `deltaTime`, so seeks, same-frame retries, and LRU rebuilds restore the same pose. The first version supports one clip only, without blending, IK, or an animation state machine. GLB parsing uses an injected `THREE.GLTFLoader` by default and accepts a custom `modelParser`. All 3D layers share one WebGLRenderer and composite through viewport/scissor rectangles.
 
-- Derive all visual state from time; do not use `Date.now()`, autonomous animation loops, or mutable cross-frame history.
-- Use seeded `api.rng()` for random effects rather than an unseeded random source inside a frame.
-- Do not initiate network requests, play audio, or return a Promise from `tick()`.
-- For 3D scenes, declare `needs: ['three']` and create layers through `api.three()`. See [Scene Authoring](scene.md) for injection and usage.
-
-### 3D and the renderer
-
-A scene that declares `needs: ['three']` receives `api.THREE` — the Three core namespace, without addons — and `api.three(options)` to build a layer that composites into the same frame. It also receives `api.renderer`, the composition's single `WebGLRenderer`.
-
-That renderer is shared: one instance serves every 3D layer and every scene, so `toneMapping`, `toneMappingExposure`, `shadowMap.enabled`, `setPixelRatio` and similar assignments remain in effect for everything drawn afterwards. Treat them as composition-wide settings rather than per-scene state, and read `api.renderer.info` when you want to know what a scene actually costs. `api.renderer` is `undefined` when the scene does not declare `needs: ['three']`.
-
-### Assets made in Blender
-
-A model built in Blender exports as `.glb`, a binary container: declare it with `type: 'data'`, read it with `api.data()`, and parse it during setup. Textures are easier as separate `image` resources — they are reused across scenes and skip a second decode path. The engine only carries bytes; turning a mesh into geometry is scene code.
-
-## 8. Integrate preview and review
-
-The preview UI lives in `preview/`, is built into the package, and is hosted by the upper-layer application. Preview and export share the compositor and `tick(t)`, but preview is read-only and never writes back to the composition or scene code.
-
-The panel provides queries such as `capture(t?)` and `clipsAt(t)`; pen annotations, hit-testing, and change requests belong to the upper layer. See [Protocol section 9](spec/v1.0.md#9-rendering-and-preview) for host integration, messages, and a minimal example.
+Renderer tone mapping, shadows, and pixel ratio are film-wide settings. Layers, cameras, geometry, and materials must not retain a previous-frame pose; positions, rotations, uniforms, and camera parameters are recomputed from absolute time.
 
 ## 9. Further reading
 
-- [Scene Authoring](scene.md): execution model, coordinates, randomness, cues, Three.js, live footage, and a self-check list.
-- [Protocol v1.0](spec/v1.0.md): authoritative contract for composition, scene resources, and preview integration.
-- [Internals](internals.md): architecture evolution, resource caching, WebGL, media I/O, encoding, and storage details.
+- [Internals](internals.md)
+- [中文引擎文档](engine.zh-CN.md)
+- [Protocol types `protocol.ts`](../src/protocol.ts)
+- [Showcase film](../examples/src/film.ts)

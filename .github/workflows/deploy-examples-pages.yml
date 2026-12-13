@@ -5,6 +5,12 @@ on:
     branches: [main]
     paths:
       - 'examples/**'
+      - 'src/**'
+      - 'preview/**'
+      - 'scripts/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.json'
       - '.github/workflows/deploy-examples-pages.yml'
   workflow_dispatch:
 
@@ -29,9 +35,17 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: examples/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            examples/package-lock.json
 
-      - name: Install dependencies
+      - name: Install engine dependencies
+        run: npm ci
+
+      - name: Build local engine
+        run: npm run build
+
+      - name: Install example dependencies
         working-directory: examples
         run: npm ci
 

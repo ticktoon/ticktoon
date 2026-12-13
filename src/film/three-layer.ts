@@ -6,13 +6,27 @@ interface ThreeObject {
 }
 interface ThreeMaterial { dispose(): void; [key: string]: unknown }
 
+export interface ThreeObject3D {
+  position?: { set(x: number, y: number, z: number): void };
+  rotation?: { set(x: number, y: number, z: number): void };
+  scale?: { set(x: number, y: number, z: number): void; setScalar?(value: number): void };
+  traverse?(callback: (object: ThreeObject) => void): void;
+  [key: string]: unknown;
+}
+
 export interface ThreeScene {
   background: unknown;
+  add(object: unknown): void;
+  remove(object: unknown): void;
   traverse(callback: (object: ThreeObject) => void): void;
 }
 
 export interface ThreeCamera {
+  position: { set(x: number, y: number, z: number): void };
+  near?: number;
+  far?: number;
   lookAt(x: number, y: number, z: number): void;
+  updateProjectionMatrix?(): void;
 }
 
 /**
@@ -61,13 +75,24 @@ export interface ThreeRenderer {
   forceContextLoss(): void;
 }
 
-/** The Three core namespace handed to film code. Addons are not included. */
+/** Minimal GLTFLoader shape used by the default model parser. */
+export interface ThreeGLTFLoader {
+  parse(
+    data: ArrayBuffer,
+    path: string,
+    onLoad: (gltf: { scene: ThreeObject3D; animations?: Array<{ name?: string; duration: number }> }) => void,
+    onError: (error: unknown) => void,
+  ): void;
+}
+
+/** The Three core namespace handed to film code. Addons are host-injected. */
 export interface ThreeModule {
   Scene: new () => ThreeScene;
   PerspectiveCamera: new (fov: number, aspect: number, near: number, far: number) => ThreeCamera;
   WebGLRenderer: new (options: Record<string, unknown>) => ThreeRenderer;
   Color: new (value: string) => unknown;
   SRGBColorSpace?: unknown;
+  GLTFLoader?: new () => ThreeGLTFLoader;
   [key: string]: unknown;
 }
 

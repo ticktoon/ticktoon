@@ -2,37 +2,47 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-Ticktoon's online demo: one page, two functions—preview with `tick(t)` and export MP4 with `exportComposition`.
+Ticktoon's online demo: one 12-second 1280×720 30 fps film with two Three.js views, playback, frame stepping, scrubbing, and browser-side MP4 export.
 
 ## Run
 
+`ticktoon` is a `file:..` dependency symlinked to the engine repository. Build the engine first so its `dist` output exists:
+
 ```bash
+# repository root
+npm install
+npm run build
+
 cd examples
 npm install
 npm run dev
 # http://localhost:5180
 ```
 
-## What's inside
+After changing engine source, rerun `npm run build` at the repository root. Vite reads the linked package's `dist` entry.
 
-- `src/scenes.ts` — a 6-second, 1280×720, 30fps composition with three contiguous `code` clips: a dark intro with the logo, a bar chart, and an outro. Change content here.
-- `src/main.ts` — playback, frame stepping, and timeline scrubbing. The export button passes the same composition to `exportComposition`, encodes MP4 in the browser, and provides a download link.
-- `src/assets/` — the logo and fonts used by the example.
-- `index.html` — page shell and styles.
+### Switch between local and npm engine
 
-## Images and fonts
+The dependency block can be edited manually as follows (JSONC comment shown for illustration; `package.json` itself does not allow comments):
 
-Both are declared through clip `resources`; do not hardcode paths in `ctx` or rely on a list of system font names.
-
-```ts
-resources: [
-  { type: 'image', name: 'logo', src: logoUrl },
-  { type: 'font',  name: 'Alimama ShuHeiTi', src: displayUrl },
-]
+```jsonc
+"dependencies": {
+  "ticktoon": "file:..",          // local engine
+  // "ticktoon": "3.0.0-beta.1"  // published npm prerelease
+}
 ```
 
-- **Images:** in frame code, `const logo = api.img('logo')` returns a `CanvasImageSource` that can be passed directly to `drawImage`. Loading finishes in the clip's `ready` phase; frame functions only draw synchronously.
-- **Fonts:** `name` is the family registered with `FontFace`. Once loaded, use `ctx.font = '86px "Alimama ShuHeiTi"'`. **Do not set `weight`**—each of these files contains only one weight. Forcing `bold` makes the browser synthesize a second weight and degrades the glyph shapes.
-- Missing Chinese glyphs fall back to system fonts. If the Chinese typeface must stay consistent, supply a font file that includes the required characters.
+Or switch and reinstall automatically:
 
-Example assets live in `examples/src/assets/`.
+```bash
+npm run engine:local
+npm run engine:npm
+```
+
+## What's inside
+
+- `src/film.ts` — the complete film factory and `tick(frame)`. Top-level Three assets are initialized once; every frame is computed from the absolute `api.t`.
+- `src/main.ts` — playback, frame stepping, timeline scrubbing via `player.renderAt()`, and MP4 export via `exportFilm()`.
+- `index.html` — page shell and styles.
+
+The film uses the current 3.0 factory contract: top-level Three assets are initialized once, `tick(frame)` computes every frame from absolute `api.t`, playback uses resource-aware `Player.render()`, and export uses `exportFilm()`.

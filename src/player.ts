@@ -1,16 +1,20 @@
 import { CodeFilm, type CodeFilmOptions, type FilmAudioSink } from './film/code-film.js';
+import { AssetPending } from './runtime/asset-pending.js';
+import { AssetStream, type AssetStreamOptions, type AssetStreamStats } from './runtime/asset-stream.js';
 import type { ThreeModule, ThreeRenderer } from './film/three-layer.js';
+import type { ModelParser } from './film/model-manager.js';
 import type { RuntimeFilm } from './protocol.js';
 import { defaultCanvasFactory, type CanvasFactory } from './runtime/canvas.js';
 import { TicktoonError } from './runtime/errors.js';
 import { ResourcePool, type ResourcePoolOptions, type ResourcePoolStats } from './runtime/resource-pool.js';
 import { validateFilm } from './runtime/validate.js';
-import type { VideoFrameSources } from './runtime/video-frames.js';
+import type { VideoFrameProvider } from './runtime/video-frames.js';
 
-export interface PlayerOptions extends ResourcePoolOptions {
+export interface PlayerOptions extends ResourcePoolOptions, AssetStreamOptions {
   canvasFactory?: CanvasFactory;
   three?: ThreeModule;
-  videoSources?: VideoFrameSources;
+  videoProvider?: VideoFrameProvider;
+  modelParser?: ModelParser;
   resourcePool?: ResourcePool;
   audio?: FilmAudioSink;
 }
@@ -25,52 +29,45 @@ export interface PlayerOptions extends ResourcePoolOptions {
 export class Player {
   readonly film: RuntimeFilm;
   readonly canvas: HTMLCanvasElement;
-  /** Resolves when assets are loaded and the first frame is drawable. */
+  /** Resolves when the film factory and resident fonts are ready; images/data load on demand. */
   readonly ready: Promise<void>;
 
   private readonly inner: CodeFilm;
+  private readonly assets: AssetStream;
   private readonly pool: ResourcePool;
   private readonly ownsPool: boolean;
+  private readonly threeModule: ThreeModule | undefined;
+  private readonly factory: CanvasFactory;
   private threeRenderer: ThreeRenderer | null = null;
+  private renderQueue: Promise<unknown> = Promise.resolve();
   private disposed = false;
 
   constructor(input: unknown, options: PlayerOptions = {}) {
     this.film = validateFilm(input);
+    this.assets = new AssetStream(options);
     this.pool = options.resourcePool ?? new ResourcePool(options);
     this.ownsPool = options.resourcePool === undefined;
-    const factory = options.canvasFactory ?? defaultCanvasFactory;
+    this.threeModule = options.three;
+    this.factory = options.canvasFactory ?? defaultCanvasFactory;
+    const factory = this.factory;
 
     try {
-      if (this.film.needs.includes('three')) {
-        if (!options.three) {
-          throw new TicktoonError("The film declares needs: ['three'] but the host did not inject the THREE module");
-        }
-        const renderer = new options.three.WebGLRenderer({
-          canvas: factory(this.film.width, this.film.height),
-          alpha: true,
-          antialias: true,
-          preserveDrawingBuffer: true,
-          powerPreference: 'high-performance',
-        });
-        this.threeRenderer = renderer;
-        renderer.setPixelRatio(1);
-        if (options.three.SRGBColorSpace !== undefined) renderer.outputColorSpace = options.three.SRGBColorSpace;
-        renderer.setClearColor(0, 0);
-      }
-
       const filmOptions: CodeFilmOptions = {
         canvasFactory: factory,
-        videoFrames: options.videoSources ?? {},
+        ...(options.videoProvider ? { videoProvider: options.videoProvider } : {}),
         resourcePool: this.pool,
+        assetStream: this.assets,
         ...(options.audio ? { audio: options.audio } : {}),
         ...(options.three ? { three: options.three } : {}),
-        ...(this.threeRenderer ? { renderer: this.threeRenderer } : {}),
+        ensureRenderer: () => this.ensureThreeRenderer(),
+        ...(options.modelParser ? { modelParser: options.modelParser } : {}),
       };
       this.inner = new CodeFilm(this.film, filmOptions);
       this.canvas = this.inner.canvas;
     } catch (error) {
       // Construction failed before a film existed, so clean up only what this
       // constructor created: the pool (when owned) and the WebGL context.
+      this.assets.dispose();
       if (this.ownsPool) this.pool.dispose();
       if (this.threeRenderer) {
         this.threeRenderer.dispose();
@@ -123,9 +120,21 @@ export class Player {
     this.inner.tick(frame);
   }
 
-  /** Paints the frame covering `seconds`. A thin convenience for scrub paths. */
-  tickAt(seconds: number): void {
-    this.tick(this.frameAt(seconds));
+  /**
+   * Renders a frame through the asset scheduler. Cache misses load outside the
+   * synchronous tick and the same frame is retried. Calls are serialized in
+   * invocation order. Resolves to the successful synchronous draw time,
+   * excluding resource waits.
+   */
+  render(frame: number): Promise<number> {
+    const result = this.renderQueue.then(() => this.renderWithRetry(frame));
+    this.renderQueue = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  /** Seconds-based convenience for scrub and capture paths. */
+  renderAt(seconds: number): Promise<number> {
+    return this.render(this.frameAt(seconds));
   }
 
   get isPrepared(): boolean {
@@ -137,10 +146,50 @@ export class Player {
     return this.pool.stats();
   }
 
+  /** Coarse GPU/asset-group residency accounting. */
+  assetStats(): AssetStreamStats {
+    return this.assets.stats();
+  }
+
+  private ensureThreeRenderer(): ThreeRenderer {
+    if (this.disposed) throw new TicktoonError('Cannot create a Three renderer after Player disposal');
+    if (this.threeRenderer) return this.threeRenderer;
+    const three = this.threeModule;
+    if (!three) throw new TicktoonError('The film uses Three but the host did not inject the THREE module');
+    const renderer = new three.WebGLRenderer({
+      canvas: this.factory(this.film.width, this.film.height),
+      alpha: true,
+      antialias: true,
+      preserveDrawingBuffer: true,
+      powerPreference: 'high-performance',
+    });
+    this.threeRenderer = renderer;
+    renderer.setPixelRatio(1);
+    if (three.SRGBColorSpace !== undefined) renderer.outputColorSpace = three.SRGBColorSpace;
+    renderer.setClearColor(0, 0);
+    return renderer;
+  }
+
+  private async renderWithRetry(frame: number): Promise<number> {
+    await this.ready;
+    for (;;) {
+      const started = performance.now();
+      try {
+        this.tick(frame);
+        return performance.now() - started;
+      } catch (error) {
+        if (!(error instanceof AssetPending)) throw error;
+        await error.ready;
+        if (this.disposed) throw new TicktoonError('Player was disposed while loading a resource', { frame });
+      }
+    }
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.inner.dispose();
+    this.assets.dispose();
     if (this.ownsPool) this.pool.dispose();
     if (this.threeRenderer) {
       this.threeRenderer.dispose();

@@ -26,12 +26,7 @@ export interface FilmResource {
   /** Lookup key for api.img() / api.data() / api.video(), or FontFace family for fonts. */
   name: string;
   src: string;
-  /** Video only: source-time offset in seconds the film starts reading from. Defaults to 0. */
-  start?: number;
 }
-
-/** Host capabilities a film can require. The host loads them before the film runs. */
-export type FilmCapability = 'three';
 
 /**
  * Sound event on the audio timeline. Audio is not a film resource: no frame
@@ -74,8 +69,8 @@ export interface RuntimeAudioEvent {
 
 /**
  * The whole film, as an author writes it. There is no scene list and no
- * relative time: one `code` string is the body of `tick(frame)`, and every
- * picture is a function of the absolute frame number.
+ * relative time: one `code` factory produces the single `tick(frame)`, and
+ * every picture is a function of the absolute frame number.
  */
 export interface Film {
   version?: typeof PROTOCOL_VERSION;
@@ -87,13 +82,17 @@ export interface Film {
   background?: string;
   /** Deterministic seed for api.rng(). */
   seed?: number;
-  /** Body of tick(frame). Compiled once; called once per frame. */
+  /**
+   * Film factory body, evaluated once after resources load. It must declare
+   * `function tick(frame)`; top-level constants and helpers are shared by all
+   * frames, while frame/t may only be read while tick is executing.
+   */
   code: string;
+  /** Optional source-map JSON for the bundled factory, produced by ticktoon/compiler. */
+  sourceMap?: string;
   /** Narration lines in absolute time, ordered. */
   cues?: Cue[];
   resources?: FilmResource[];
-  /** Capabilities this film needs, e.g. ['three']. Empty or absent means Canvas 2D only. */
-  needs?: FilmCapability[];
   /** Music and narration tracks. Sound effects are not events: tick() writes them. */
   audio?: AudioEvent[];
 }
@@ -109,9 +108,10 @@ export interface RuntimeFilm {
   totalFrames: number;
   background: string;
   seed: number;
+  sound: boolean;
   code: string;
+  sourceMap?: string;
   cues: Cue[];
   resources?: FilmResource[];
-  needs: FilmCapability[];
   audio: RuntimeAudioEvent[];
 }

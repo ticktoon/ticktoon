@@ -1,9 +1,12 @@
 import type { Cue, RuntimeFilm } from '../protocol.js';
 import { defaultCanvasFactory, resetCanvas, type CanvasFactory } from '../runtime/canvas.js';
+import { AssetPending } from '../runtime/asset-pending.js';
+import type { AssetStream } from '../runtime/asset-stream.js';
+import { ModelManager, type ModelOptions, type ModelParser } from './model-manager.js';
 import { asTicktoonError, TicktoonError } from '../runtime/errors.js';
 import { ResourceStore, type ResourceStoreOptions } from '../runtime/resources.js';
 import { ResourcePool } from '../runtime/resource-pool.js';
-import { videoResourceFrameKey, type VideoFrameSources } from '../runtime/video-frames.js';
+import type { VideoFrameProvider } from '../runtime/video-frames.js';
 import {
   createThreeLayer,
   type ThreeLayer,
@@ -22,7 +25,11 @@ import {
  * counts events, which is how asset prefetch learns what a frame needs.
  */
 export interface FilmAudioSink {
-  /** Called once before each frame's code. `frame` is the block number. */
+  /**
+   * Called before each frame attempt. Starting a block discards SFX recorded
+   * by an earlier failed attempt of the same frame, so a load-and-retry does
+   * not duplicate sound effects.
+   */
   beginBlock(frame: number): void;
   /** Records a sound effect at the current frame. No cross-block state may be implied. */
   sfx(type: string, params?: Readonly<Record<string, unknown>>): void;
@@ -49,25 +56,21 @@ export interface FilmApi {
    * a sequence. Calling it twice with the same id restarts the sequence.
    */
   rng(id: string): () => number;
-  img(name: string): CanvasImageSource | null;
-  /** Raw bytes of a data resource, fetched once at prepare time; the engine never parses them. */
-  data(name: string): Uint8Array | null;
-  /** Decoded frame of a video resource at the current time, or null while the host has not published it. */
-  video(name: string): CanvasImageSource | null;
+  /** Ready image. A cache miss starts a load and interrupts the frame; authors do not handle readiness. */
+  img(name: string): CanvasImageSource;
+  /** Raw bytes of a data resource; the engine never parses them. Cache misses behave like img(). */
+  data(name: string): Uint8Array;
+  /** Decoded frame at an explicit source time in seconds. Misses load and retry like img/data. */
+  video(name: string, sourceTime: number): CanvasImageSource;
   /** Offscreen 2D surface in film coordinates. Cached by size and reused across frames. */
   canvas(width: number, height: number): FilmCanvas;
-  /**
-   * A value built once and reused for every later frame.
-   *
-   * This is the only place a film may build something expensive — a parsed
-   * table, a prepared path, a closure over a draw function. It is not state:
-   * the value depends on `key` alone, never on what frame ran before, so a
-   * cold frame 900 builds exactly what a warm one would.
-   */
-  cache<T>(key: string, create: () => T): T;
-  /** Host-injected Three module, undefined unless the film declares needs: ['three']. */
+  /** @internal Coarse asset-group hooks for compiled upper-layer code; not an authoring API. */
+  readonly assets: { use<T = unknown>(id: string): T };
+  /** One-line managed model component. The source is loaded as raw data and parsed by the host adapter. */
+  model(src: string, options?: ModelOptions): void;
+  /** Host-injected Three module, undefined when the host did not provide one. */
   readonly THREE: ThreeModule | undefined;
-  /** The film's WebGL renderer, undefined unless needs: ['three']. Shared by every 3D layer. */
+  /** Lazily created shared WebGL renderer; accessing it initializes Three. */
   readonly renderer: ThreeRenderer | undefined;
   /**
    * A 3D layer composited at its own rect and camera, created once and reused.
@@ -89,23 +92,31 @@ export interface FilmCanvas {
   blit(target: CanvasRenderingContext2D, x: number, y: number): void;
 }
 
-/** The compiled body of tick(frame). Fourth argument is the sound-effect sink. */
-type FilmRun = (
+/** The compiled film factory: evaluated once, then returns the single frame function. */
+type FilmFactory = (
   ctx: CanvasRenderingContext2D,
   api: FilmApi,
   audio: FilmAudioSink,
-) => unknown;
+) => FilmTick;
+
+/** The film's entry function. Its only explicit input is the absolute frame number. */
+type FilmTick = (frame: number) => unknown;
 
 export interface CodeFilmOptions extends ResourceStoreOptions {
   canvasFactory?: CanvasFactory;
   three?: ThreeModule;
-  renderer?: ThreeRenderer;
-  /** Host-owned decoded frames, keyed by videoResourceFrameKey(). */
-  videoFrames?: VideoFrameSources;
+  /** Player-owned lazy WebGLRenderer factory. */
+  ensureRenderer?: () => ThreeRenderer;
+  /** Host decoder and frame cache for on-demand video reads. */
+  videoProvider?: VideoFrameProvider;
   /** Sharing a pool lets two players reuse decoded assets; a film that omits it gets its own. */
   resourcePool?: ResourcePool;
   /** Where sound effects go. Absent means the film writes none. */
   audio?: FilmAudioSink;
+  /** Internal coarse group residency policy owned by Player. */
+  assetStream?: AssetStream;
+  /** Custom GLB/model parser; defaults to an injected THREE.GLTFLoader. */
+  modelParser?: ModelParser;
 }
 
 /** A sink that swallows effects, for dry runs and hosts that render no sound. */
@@ -115,32 +126,40 @@ export const silentAudioSink: FilmAudioSink = {
 };
 
 /**
- * A Canvas-only deterministic film. Construction compiles tick(frame); call
- * prepare() to load assets, then tick(frame) is synchronous and paints the
- * frame straight into this film's own surface.
+ * A Canvas-only deterministic film. Construction compiles the film factory;
+ * prepare() loads resident fonts and evaluates that factory once to obtain
+ * tick(frame). Images and data load on demand. Later ticks are synchronous and
+ * paint into this film's own surface.
  *
- * There is no setup phase. Anything that must outlive a frame is either a
- * resource (loaded once by prepare) or a sink (a canvas, a 3D layer) held by
- * this object, so `tick` stays a plain function of the frame number.
+ * There is no per-scene setup or frame-owned closure. Top-level declarations
+ * are film-wide constants and device handles; all motion comes from the global
+ * frame number and the stable context's frame getters.
  */
 export class CodeFilm {
   readonly film: RuntimeFilm;
   readonly canvas: HTMLCanvasElement;
   readonly ctx: CanvasRenderingContext2D;
 
-  private readonly run: FilmRun;
+  private readonly factory: FilmFactory;
+  private readonly api: FilmApi;
   private readonly canvasFactory: CanvasFactory;
   private readonly resources: ResourceStore;
   private readonly pool: ResourcePool;
   private readonly ownsPool: boolean;
   private readonly cues: readonly Cue[];
   private readonly threeModule: ThreeModule | undefined;
-  private readonly renderer: ThreeRenderer | undefined;
-  private readonly videoFrames: VideoFrameSources;
+  private readonly ensureRenderer: (() => ThreeRenderer) | undefined;
+  private renderer: ThreeRenderer | undefined;
+  private readonly videoProvider: VideoFrameProvider | undefined;
+  private readonly assetStream: AssetStream | undefined;
+  private readonly models: ModelManager | undefined;
   private readonly audio: FilmAudioSink;
+  private readonly filmAudio: FilmAudioSink;
+  private readonly pendingSfx: Array<{ type: string; params?: Readonly<Record<string, unknown>> }> = [];
   private readonly canvases = new Map<string, FilmCanvas>();
-  private readonly values = new Map<string, unknown>();
   private readonly layers = new Map<string, ThreeLayer>();
+  private run: FilmTick | null = null;
+  private currentFrame: number | null = null;
   private preparing: Promise<void> | null = null;
   private prepared = false;
   private disposed = false;
@@ -148,9 +167,25 @@ export class CodeFilm {
   constructor(film: RuntimeFilm, options: CodeFilmOptions = {}) {
     this.film = film;
     this.threeModule = options.three;
-    this.renderer = options.renderer;
-    this.videoFrames = options.videoFrames ?? {};
+    this.ensureRenderer = options.ensureRenderer;
+    this.videoProvider = options.videoProvider;
+    this.assetStream = options.assetStream;
+    this.models = this.assetStream ? new ModelManager({
+      three: options.three,
+      loadData: (src) => this.resources.loadDataSource(src),
+      createLayer: (key, layerOptions) => this.layer(key, layerOptions),
+      releaseLayer: (key) => this.releaseLayer(key),
+    }, this.assetStream, options.modelParser) : undefined;
     this.audio = options.audio ?? silentAudioSink;
+    this.filmAudio = {
+      beginBlock() {},
+      sfx: (type, params) => {
+        if (this.currentFrame === null) {
+          throw new TicktoonError('audio.sfx is only available inside tick(frame)');
+        }
+        this.pendingSfx.push(params === undefined ? { type } : { type, params });
+      },
+    };
 
     this.canvasFactory = options.canvasFactory ?? defaultCanvasFactory;
     const width = Math.max(1, Math.round(film.width));
@@ -162,7 +197,8 @@ export class CodeFilm {
 
     try {
       // Film code is trusted authoring input. Restrictive CSP must allow this explicit host capability.
-      this.run = new Function('ctx', 'api', 'audio', film.code) as FilmRun;
+      // The body is a factory: top-level declarations evaluate once in instantiate(), and `tick` is returned.
+      this.factory = new Function('ctx', 'api', 'audio', `${film.code}\nreturn tick;`) as FilmFactory;
     } catch (error) {
       throw asTicktoonError(error, 'Film code compilation failed');
     }
@@ -179,20 +215,22 @@ export class CodeFilm {
       ...cue,
       chars: Object.freeze(cue.chars.map((char) => Object.freeze({ ...char }))),
     })));
+    this.api = this.createApi();
   }
 
-  /** True once assets are loaded; tick() is valid after this. */
+  /** True once resident fonts and the frame factory are ready. */
   get isPrepared(): boolean {
     return this.prepared;
   }
 
-  /** Loads every declared asset once. Idempotent; safe to call again after it resolved. */
+  /** Loads resident fonts and evaluates the factory once. Idempotent. */
   prepare(): Promise<void> {
     if (this.prepared) return Promise.resolve();
     if (this.preparing) return this.preparing;
     if (this.disposed) return Promise.reject(new TicktoonError('Cannot prepare a disposed film'));
-    this.preparing = this.resources.acquire().then(() => {
+    this.preparing = this.resources.prepare().then(() => {
       if (this.disposed) throw new TicktoonError('Film was disposed during preparation');
+      this.instantiate();
       this.prepared = true;
       this.preparing = null;
     }).catch((error) => {
@@ -208,7 +246,8 @@ export class CodeFilm {
    */
   tick(frame: number): void {
     if (this.disposed) throw new TicktoonError('Cannot tick a disposed film', { frame });
-    if (!this.prepared) {
+    const run = this.run;
+    if (!this.prepared || !run) {
       throw new TicktoonError('Await film.prepare() before requesting frames', { frame });
     }
     const last = this.film.totalFrames - 1;
@@ -221,25 +260,34 @@ export class CodeFilm {
     const { ctx, film } = this;
     const t = frame / film.fps;
 
-    resetCanvas(ctx);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (film.background !== 'transparent') {
-      ctx.fillStyle = film.background;
-      ctx.fillRect(0, 0, film.width, film.height);
-    }
-
-    const api = this.api(frame, t);
-    this.audio.beginBlock(frame);
-    ctx.save();
+    this.currentFrame = frame;
     try {
-      const result = this.run(ctx, api, this.audio);
-      if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
-        throw new Error('tick(frame) returned a Promise; it must remain synchronous');
+      resetCanvas(ctx);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (film.background !== 'transparent') {
+        ctx.fillStyle = film.background;
+        ctx.fillRect(0, 0, film.width, film.height);
       }
-    } catch (error) {
-      throw asTicktoonError(error, 'Frame evaluation failed', { frame, time: t });
+
+      this.pendingSfx.length = 0;
+      this.audio.beginBlock(frame);
+      ctx.save();
+      try {
+        const result = run(frame);
+        if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
+          throw new Error('tick(frame) returned a Promise; it must remain synchronous');
+        }
+        this.resources.endFrame();
+        this.videoProvider?.endFrame?.();
+        this.assetStream?.endFrame();
+        this.flushSfx();
+      } catch (error) {
+        throw asTicktoonError(error, 'Frame evaluation failed', { frame, time: t });
+      } finally {
+        ctx.restore();
+      }
     } finally {
-      ctx.restore();
+      this.currentFrame = null;
     }
   }
 
@@ -254,42 +302,92 @@ export class CodeFilm {
       surface.canvas.height = 1;
     }
     this.canvases.clear();
-    this.values.clear();
+    this.pendingSfx.length = 0;
+    this.run = null;
+    this.currentFrame = null;
     this.resources.dispose();
     if (this.ownsPool) this.pool.dispose();
     this.canvas.width = 1;
     this.canvas.height = 1;
   }
 
-  private api(frame: number, t: number): FilmApi {
+  /** Commits only the successful attempt's sound effects to the host sink. */
+  private flushSfx(): void {
+    const events = this.pendingSfx.splice(0);
+    for (const event of events) this.audio.sfx(event.type, event.params);
+  }
+
+  /** Evaluates the factory once, after resident fonts are ready. */
+  private instantiate(): void {
+    try {
+      const run = this.factory(this.ctx, this.api, this.filmAudio);
+      if (typeof run !== 'function') {
+        throw new Error('Film code must declare a function tick(frame)');
+      }
+      this.run = run;
+      // Compile materials while the host is still in its explicit ready/loading
+      // phase. Layers created lazily inside tick are compiled on first draw.
+      if (this.renderer) {
+        for (const layer of this.layers.values()) this.renderer.compile(layer.scene, layer.camera);
+      }
+    } catch (error) {
+      throw asTicktoonError(error, 'Film initialization failed');
+    }
+  }
+
+  /**
+   * The stable context handed to film code at initialization. Frame-dependent
+   * getters are only valid while tick(frame) is running, so a top-level `t`
+   * capture fails loudly instead of freezing an arbitrary frame's value.
+   */
+  private createApi(): FilmApi {
+    const requireFrame = (): number => {
+      if (this.currentFrame === null) {
+        throw new TicktoonError('api.frame and api.t are only available inside tick(frame)');
+      }
+      return this.currentFrame;
+    };
+    const film = this.film;
+    const threeModule = this.threeModule;
+    const ensureRenderer = this.ensureRenderer;
     const api: FilmApi = {
-      frame,
-      t,
-      fps: this.film.fps,
-      d: this.film.duration,
-      W: this.film.width,
-      H: this.film.height,
+      get frame() { return requireFrame(); },
+      get t() { return requireFrame() / film.fps; },
+      fps: film.fps,
+      d: film.duration,
+      W: film.width,
+      H: film.height,
       cues: this.cues,
-      seed: this.film.seed,
-      rng: (id: string) => createFrameRng(this.film.seed, frame, id),
-      img: (name: string) => this.resources.image(name),
-      data: (name: string) => this.resources.data(name),
-      video: (name: string) => this.videoFrame(name, t),
+      seed: film.seed,
+      rng: (id: string) => createFrameRng(film.seed, requireFrame(), id),
+      img: (name: string) => { requireFrame(); return this.resources.image(name); },
+      data: (name: string) => { requireFrame(); return this.resources.data(name); },
+      video: (name: string, sourceTime: number) => {
+        requireFrame();
+        return this.videoFrame(name, sourceTime);
+      },
       canvas: (width: number, height: number) => this.surface(width, height),
-      cache: <T,>(key: string, create: () => T): T => this.cached(key, create),
+      assets: {
+        use: <T,>(id: string): T => {
+          requireFrame();
+          if (!this.assetStream) throw new TicktoonError(`No asset group stream is configured for "${id}"`);
+          return this.assetStream.use<T>(id);
+        },
+      },
+      model: (src: string, options?: ModelOptions) => {
+        const frame = requireFrame();
+        if (!this.models) throw new TicktoonError('Model streaming is not configured');
+        this.models.draw(this.ctx, src, options, frame / this.film.fps);
+      },
       THREE: this.threeModule,
-      renderer: this.renderer,
+      get renderer() {
+        if (!threeModule) return undefined;
+        if (!ensureRenderer) throw new TicktoonError('Three renderer creation is not configured');
+        return ensureRenderer();
+      },
       three: (key: string, options?: ThreeLayerOptions) => this.layer(key, options),
     };
     return Object.freeze(api);
-  }
-
-  /** Builds a value on first use and keeps it; the key alone decides identity. */
-  private cached<T>(key: string, create: () => T): T {
-    if (this.values.has(key)) return this.values.get(key) as T;
-    const value = create();
-    this.values.set(key, value);
-    return value;
   }
 
   /** One offscreen surface per logical size, kept for the film's lifetime. */
@@ -319,28 +417,51 @@ export class CodeFilm {
     return surface;
   }
 
-  /** Returns null instead of throwing so a late-published frame never breaks a tick. */
-  private videoFrame(name: string, t: number): CanvasImageSource | null {
+  private videoFrame(name: string, sourceTime: number): CanvasImageSource {
+    if (!Number.isFinite(sourceTime) || sourceTime < 0) {
+      throw new TicktoonError(`Video sourceTime must be a non-negative finite number, received ${String(sourceTime)}`, {
+        resourceId: name,
+      });
+    }
     const ref = this.resources.video(name);
-    if (!ref) return null;
-    const source = this.videoFrames[videoResourceFrameKey(name)];
-    if (!source) return null;
+    if (!this.videoProvider) {
+      throw new TicktoonError('Film reads video but the host did not provide a video decoder', { resourceId: name });
+    }
+    const sourceTimeUs = Math.round(sourceTime * 1e6);
+    let frame: CanvasImageSource | null;
     try {
-      return source(ref.start + t);
+      frame = this.videoProvider.frame(ref.src, sourceTimeUs);
     } catch (error) {
       throw asTicktoonError(error, 'Video resource frame read failed', { resourceId: name });
     }
+    if (frame) return frame;
+
+    const ready = this.videoProvider.load(ref.src, sourceTimeUs);
+    ready.catch(() => {});
+    throw new AssetPending(`${name}@${(sourceTimeUs / 1e6).toFixed(3)}s`, ready);
+  }
+
+  private releaseLayer(key: string): void {
+    const layer = this.layers.get(key);
+    if (!layer) return;
+    layer.dispose();
+    this.layers.delete(key);
   }
 
   private layer(key: string, options: ThreeLayerOptions = {}): ThreeLayer {
     const existing = this.layers.get(key);
     if (existing) return existing;
-    if (!this.threeModule || !this.renderer) {
-      throw new TicktoonError("Film calls three() but does not declare needs: ['three']");
+    if (!this.threeModule) {
+      throw new TicktoonError('Film calls three() but no Three module was injected');
     }
+    if (!this.renderer) {
+      if (!this.ensureRenderer) throw new TicktoonError('Three renderer creation is not configured');
+      this.renderer = this.ensureRenderer();
+    }
+    const renderer = this.renderer;
     const layer = createThreeLayer({
       three: this.threeModule,
-      renderer: this.renderer,
+      renderer,
       width: this.film.width,
       height: this.film.height,
       filmId: key,

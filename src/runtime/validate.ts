@@ -34,6 +34,9 @@ export function validateFilm(input: unknown): RuntimeFilm {
   const duration = positive(root.duration, 'duration');
   if (typeof root.code !== 'string') fail('code must be a string');
   if (!root.code.trim()) fail('code must not be empty');
+  if (root.sourceMap !== undefined && (typeof root.sourceMap !== 'string' || !root.sourceMap.trim())) {
+    fail('sourceMap must be a non-empty source-map JSON string');
+  }
 
   const background = root.background === undefined
     ? DEFAULT_BACKGROUND
@@ -41,7 +44,6 @@ export function validateFilm(input: unknown): RuntimeFilm {
   const seed = root.seed === undefined ? DEFAULT_SEED : finite(root.seed, 'seed');
   const cues = root.cues === undefined ? [] : validateCues(root.cues, duration);
   const resources = validateResources(root.resources);
-  const needs = validateNeeds(root.needs);
   const audio = validateAudio(root.audio, duration);
   const totalFrames = Math.round(duration * fps);
   if (totalFrames < 1) fail(`duration × fps must cover at least one frame (got ${totalFrames})`);
@@ -55,21 +57,24 @@ export function validateFilm(input: unknown): RuntimeFilm {
     totalFrames,
     background,
     seed,
+    sound: usesSfx(root.code),
     code: root.code,
+    ...(root.sourceMap !== undefined ? { sourceMap: root.sourceMap } : {}),
     cues,
     ...(resources ? { resources } : {}),
-    needs,
     audio,
   };
 }
 
-function validateNeeds(needs: unknown): RuntimeFilm['needs'] {
-  if (needs === undefined) return [];
-  if (!Array.isArray(needs)) fail('needs must be an array');
-  for (const need of needs) {
-    if (need !== 'three') fail(`Unknown required capability: ${String(need)}`);
-  }
-  return needs as RuntimeFilm['needs'];
+/**
+ * Export has to allocate the audio track before the first frame runs, so it
+ * cannot wait to observe sfx. Detect the documented call in the source instead:
+ * a false positive only adds a silent track, while an alias would be missed and
+ * is therefore not part of the API.
+ */
+const SFX_CALL = /\baudio\s*\.\s*sfx\s*\(/;
+function usesSfx(code: string): boolean {
+  return SFX_CALL.test(code);
 }
 
 function validateResources(input: unknown): FilmResource[] | undefined {
@@ -86,8 +91,7 @@ function validateResources(input: unknown): FilmResource[] | undefined {
     names.add(key);
     nonEmptyString(value.src, 'resource.src');
     if (value.start !== undefined) {
-      if (type !== 'video') fail('resource.start is only valid for video resources');
-      nonNegative(value.start, 'resource.start');
+      fail('resource.start was removed; pass an explicit sourceTime to api.video(name, sourceTime)');
     }
   }
   return input as FilmResource[];

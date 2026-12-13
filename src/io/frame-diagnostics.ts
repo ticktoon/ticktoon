@@ -34,9 +34,7 @@ export class FrameCaptureSession {
 
   async capture(time: number, type: 'image/png' | 'image/jpeg' = 'image/png', quality?: number): Promise<CapturedFrame> {
     await this.ready;
-    const started = performance.now();
-    this.player.tickAt(time);
-    const drawMs = performance.now() - started;
+    const drawMs = await this.player.renderAt(time);
     const canvas = this.player.canvas;
     const hash = hashFrame(canvas);
     const blob = await new Promise<Blob>((resolve, reject) => {

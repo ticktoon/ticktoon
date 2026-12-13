@@ -1,15 +1,16 @@
 import { Player } from '../player.js';
 import type { ThreeModule } from '../film/three-layer.js';
+import type { ModelParser } from '../film/model-manager.js';
 import type { RuntimeAudioEvent, RuntimeFilm } from '../protocol.js';
 import { asTicktoonError, TicktoonError } from '../runtime/errors.js';
 import { validateFilm } from '../runtime/validate.js';
 import { AUDIO_CHANNEL_COUNT, AUDIO_SAMPLE_RATE, AudioEventSource, AudioFile } from './media/audio-source.js';
 import { createAudioMixer } from './media/audio-mixer.js';
+import { createSfxTrack } from './media/procedural-audio.js';
 import { resolveAacEncoder, type AacEncoderBackend } from './aac-encoder.js';
 import { createMp4Encoder, type Mp4Encoder } from './media/mp4-encoder.js';
 import type { TempFileBackend, TempFileFallbackReason } from './media/temp-file.js';
-import { Mp4VideoSource } from './media/mp4-video-source.js';
-import { videoResourceBindings, type VideoResourceBinding } from './media/video-resources.js';
+import { VideoFrameCache } from './media/video-frame-cache.js';
 
 export type ExportAudioCodec = 'aac';
 export type ExportAudioEncoder = AacEncoderBackend;
@@ -36,14 +37,15 @@ export interface ExportOptions {
   onStorageBackend?: (backend: ExportStorageBackend) => void;
   onStorageFallback?: (reason: ExportStorageFallbackReason) => void;
   onProgress?: (progress: number) => void;
-  /** Frame evaluation timing; excludes media decode and encoding. */
+  /** Successful synchronous draw timing; excludes resource waits, media decode and encoding. */
   onFrame?: (info: { frame: number; time: number; drawMs: number }) => void;
   three?: ThreeModule;
-}
-
-interface VideoEntry {
-  binding: VideoResourceBinding;
-  source: Mp4VideoSource;
+  /** Custom GLB/model parser when THREE.GLTFLoader is not injected. */
+  modelParser?: ModelParser;
+  /** LRU byte budget for images/data during this export. Defaults to the shared pool default. */
+  resourceCacheBytes?: number;
+  /** Decoded video-frame LRU budget. Defaults to 512 MiB. */
+  videoCacheBytes?: number;
 }
 
 interface AudioEntry {
@@ -80,7 +82,8 @@ export async function exportFilm(
   if (quantizer !== undefined && (!Number.isInteger(quantizer) || quantizer < 0)) {
     throw new TicktoonError('Export quantizer must be a non-negative integer');
   }
-  const hasAudio = film.audio.length > 0;
+  const hasAudio = film.audio.length > 0 || film.sound;
+  const sfxTrack = createSfxTrack(film.fps);
   const audioEncoder = hasAudio ? await resolveAacEncoder({
     sampleRate: AUDIO_SAMPLE_RATE,
     channels: AUDIO_CHANNEL_COUNT,
@@ -91,30 +94,22 @@ export async function exportFilm(
     options.onAudioEncoder?.(audioEncoder);
   }
 
-  const currentVideoFrames = new Map<string, CanvasImageSource>();
-  const videoSources: Record<string, () => CanvasImageSource | null> = {};
-  const player = new Player(film, {
-    videoSources,
-    ...(options.three ? { three: options.three } : {}),
+  const videos = new VideoFrameCache({
+    ...(options.videoCacheBytes !== undefined ? { maxBytes: options.videoCacheBytes } : {}),
   });
-  const videos: VideoEntry[] = [];
+  const player = new Player(film, {
+    videoProvider: videos,
+    audio: sfxTrack.sink,
+    ...(options.three ? { three: options.three } : {}),
+    ...(options.modelParser ? { modelParser: options.modelParser } : {}),
+    ...(options.resourceCacheBytes !== undefined ? { maxBytes: options.resourceCacheBytes } : {}),
+  });
   const audios: AudioEntry[] = [];
   const audioFiles: AudioFile[] = [];
   let encoder: Mp4Encoder | null = null;
 
   try {
     await player.ready;
-    // One decoder per source file; every binding naming it shares the decoder.
-    const videoSourcesBySrc = new Map<string, Mp4VideoSource>();
-    for (const binding of videoResourceBindings(film)) {
-      let source = videoSourcesBySrc.get(binding.src);
-      if (!source) {
-        source = await loadVideo(binding.src, binding.name);
-        videoSourcesBySrc.set(binding.src, source);
-      }
-      videos.push({ binding, source });
-      videoSources[binding.sourceKey] = () => currentVideoFrames.get(binding.sourceKey) ?? null;
-    }
     // One decode per audio file, one reader per event.
     const audioFilesBySrc = new Map<string, AudioFile>();
     for (const data of film.audio) {
@@ -181,9 +176,8 @@ export async function exportFilm(
   const run = () => renderFrames({
     film,
     player,
-    videos,
     audios,
-    currentVideoFrames,
+    sfxTrack,
     encoder: outputEncoder,
     blockSize,
     options,
@@ -221,16 +215,15 @@ export async function exportFilm(
 async function renderFrames(args: {
   film: RuntimeFilm;
   player: Player;
-  videos: VideoEntry[];
   audios: AudioEntry[];
-  currentVideoFrames: Map<string, CanvasImageSource>;
+  sfxTrack: ReturnType<typeof createSfxTrack>;
   encoder: Mp4Encoder;
   blockSize: number;
   options: ExportOptions;
   isCancelled: () => boolean;
 }): Promise<void> {
   const {
-    film, player, videos, audios, currentVideoFrames, encoder, blockSize, options, isCancelled,
+    film, player, audios, sfxTrack, encoder, blockSize, options, isCancelled,
   } = args;
   const frameDuration = Math.round(1e6 / film.fps);
   const mixAudio = createAudioMixer();
@@ -239,22 +232,14 @@ async function renderFrames(args: {
 
   for (let frame = 0; frame < film.totalFrames; frame += 1) {
     if (isCancelled()) throw new TicktoonError('Export was cancelled');
-    const timeUs = frame * frameDuration;
+    const timeUs = Math.round(frame * 1e6 / film.fps);
     const time = frame / film.fps;
 
-    currentVideoFrames.clear();
-    for (const entry of videos) {
-      const sourceTime = entry.binding.sourceStart * 1e6 + timeUs;
-      const decoded = await entry.source.getFrame(sourceTime);
-      if (decoded) currentVideoFrames.set(entry.binding.sourceKey, decoded);
-      if (isCancelled()) throw new TicktoonError('Export was cancelled');
-    }
-
-    const drawStarted = performance.now();
-    player.tick(frame);
-    options.onFrame?.({ frame, time, drawMs: performance.now() - drawStarted });
+    const drawMs = await player.render(frame);
+    options.onFrame?.({ frame, time, drawMs });
 
     const pcm = readBlock(audios, frame, blockSize);
+    for (const track of sfxTrack.slice(frame, blockSize)) pcm.push(track);
     for (const audioData of mixAudio(timeUs, pcm)) await encoder.encodeAudio(audioData);
     await encoder.encodeVideo(timeUs, frameDuration);
 
@@ -293,34 +278,13 @@ function defaultVideoBitrate(width: number, height: number, fps: number): number
   return Math.max(1_000_000, Math.round(width * height * fps * 0.1));
 }
 
-async function loadVideo(src: string, name: string): Promise<Mp4VideoSource> {
-  let source: Mp4VideoSource | null = null;
-  try {
-    const response = await fetch(src);
-    if (!response.ok || !response.body) {
-      throw new TicktoonError(`Video fetch failed: HTTP ${response.status}`, {
-        resourceId: name,
-      });
-    }
-    source = new Mp4VideoSource(response.body);
-    await source.ready;
-    return source;
-  } catch (error) {
-    source?.destroy();
-    throw asTicktoonError(error, 'Video initialization failed', {
-      resourceId: name,
-    });
-  }
-}
-
 async function cleanup(
   player: Player,
-  videos: VideoEntry[],
+  videos: VideoFrameCache,
   audioFiles: AudioFile[],
   encoder: Mp4Encoder | null,
 ): Promise<void> {
-  // Several bindings may share one decoder, so destroy each source once.
-  for (const source of new Set(videos.map((entry) => entry.source))) source.destroy();
+  videos.destroy();
   for (const file of audioFiles) file.destroy();
   player.dispose();
   await encoder?.close();
