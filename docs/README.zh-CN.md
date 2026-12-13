@@ -1,6 +1,7 @@
 # Ticktoon 文档
 
 - [引擎使用与安装](engine.zh-CN.md)
+- [宿主浏览器：一个实例，所有截图](host.zh-CN.md)
 - [设计与实现](internals.zh-CN.md)
 - [粗粒度资产组流式加载](asset-streaming.zh-CN.md)
 - [Engine usage in English](engine.md)

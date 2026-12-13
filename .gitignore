@@ -7,6 +7,9 @@ dist
 .claude/settings.local.json
 .npmrc
 
+# Host browser shots and local state
+.ticktoon/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

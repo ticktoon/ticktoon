@@ -1,0 +1,312 @@
+/**
+ * Attaches to one page inside the host browser and drives frame capture.
+ *
+ * The page contract is deliberately small: a time slider (`#scrub`), a readout
+ * that prints the painted time (`#readout`) and a canvas inside `#mount`. A page
+ * can override the whole thing by defining `window.__ticktoonCapture = { canvas,
+ * seek }`. Nothing here knows how a film is authored.
+ */
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { ensureBrowser, type BrowserInfo } from './browser.js';
+import { CdpConnection, listTargets } from './cdp.js';
+import { startFrameReceiver, type FrameReceiver } from './receiver.js';
+
+export interface SessionOptions {
+  /** Page that hosts the player. Defaults to TICKTOON_URL or the examples dev server. */
+  url?: string;
+  headless?: boolean;
+  /** Extra wait after the readout reaches the requested time, in ms. */
+  settleDelay?: number;
+  /** How long to wait for the requested time to appear in the readout. */
+  settleTimeout?: number;
+  /** How long to wait for the player canvas to exist. */
+  readyTimeout?: number;
+  /** Where frames land. Defaults to `<cwd>/.ticktoon/shots`. */
+  outDir?: string;
+}
+
+export interface Shot {
+  time: number;
+  path: string;
+  bytes: number;
+  width: number;
+  height: number;
+  /** Time spent inside the page seeking + encoding, excluding CDP and disk. */
+  pageMs: number;
+}
+
+export interface Sheet {
+  path: string;
+  bytes: number;
+  width: number;
+  height: number;
+  times: number[];
+  pageMs: number;
+}
+
+interface PageResult {
+  width: number;
+  height: number;
+  bytes: number;
+  pageMs: number;
+}
+
+const DEFAULT_URL = 'http://127.0.0.1:5180/';
+
+/** Seeks to `time`, then posts the canvas as PNG to the receiver. */
+const CAPTURE_SCRIPT = `(async (p) => {
+  const started = performance.now();
+  const adapter = window.__ticktoonCapture;
+  const canvas = adapter && adapter.canvas ? adapter.canvas : document.querySelector('#mount canvas');
+  if (!canvas) throw new Error('页面里找不到播放器 canvas（#mount canvas 或 window.__ticktoonCapture.canvas）');
+
+  const seek = async (time) => {
+    if (adapter && typeof adapter.seek === 'function') {
+      await adapter.seek(time);
+      return;
+    }
+    const scrub = document.querySelector('#scrub');
+    const readout = document.querySelector('#readout');
+    if (!scrub || !readout) throw new Error('页面里找不到 #scrub / #readout，无法定位时间');
+    scrub.value = String(time);
+    scrub.dispatchEvent(new Event('input', { bubbles: true }));
+    const want = Number(time).toFixed(2);
+    const deadline = performance.now() + p.settleTimeout;
+    for (;;) {
+      const text = readout.textContent || '';
+      if (text.startsWith(want)) break;
+      if (performance.now() > deadline) throw new Error('等待 ' + time.toFixed(2) + 's 的画面超时，当前读数：' + text);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+    if (p.settleDelay > 0) await new Promise((resolve) => setTimeout(resolve, p.settleDelay));
+  };
+
+  await seek(p.time);
+  const blob = await new Promise((resolve, reject) => {
+    canvas.toBlob((value) => (value ? resolve(value) : reject(new Error('canvas.toBlob 返回空'))), 'image/png');
+  });
+  const response = await fetch(p.endpoint + '/frame?name=' + encodeURIComponent(p.name), {
+    method: 'POST',
+    body: blob,
+    headers: { 'content-type': 'image/png' },
+  });
+  if (!response.ok) throw new Error('帧回传失败：HTTP ' + response.status);
+  return { width: canvas.width, height: canvas.height, bytes: blob.size, pageMs: Math.round(performance.now() - started) };
+})`;
+
+/** Seeks each time, composes a contact sheet in the page, posts one JPEG. */
+const SHEET_SCRIPT = `(async (p) => {
+  const started = performance.now();
+  const adapter = window.__ticktoonCapture;
+  const source = adapter && adapter.canvas ? adapter.canvas : document.querySelector('#mount canvas');
+  if (!source) throw new Error('页面里找不到播放器 canvas（#mount canvas 或 window.__ticktoonCapture.canvas）');
+
+  const seek = async (time) => {
+    if (adapter && typeof adapter.seek === 'function') {
+      await adapter.seek(time);
+      return;
+    }
+    const scrub = document.querySelector('#scrub');
+    const readout = document.querySelector('#readout');
+    if (!scrub || !readout) throw new Error('页面里找不到 #scrub / #readout，无法定位时间');
+    scrub.value = String(time);
+    scrub.dispatchEvent(new Event('input', { bubbles: true }));
+    const want = Number(time).toFixed(2);
+    const deadline = performance.now() + p.settleTimeout;
+    for (;;) {
+      const text = readout.textContent || '';
+      if (text.startsWith(want)) break;
+      if (performance.now() > deadline) throw new Error('等待 ' + time.toFixed(2) + 's 的画面超时，当前读数：' + text);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+    if (p.settleDelay > 0) await new Promise((resolve) => setTimeout(resolve, p.settleDelay));
+  };
+
+  const cells = [];
+  for (const time of p.times) {
+    await seek(time);
+    cells.push({ time, bitmap: await createImageBitmap(source) });
+  }
+
+  const columns = Math.max(1, p.columns || Math.ceil(Math.sqrt(cells.length)));
+  const cellWidth = Math.max(64, p.cellWidth || 480);
+  const aspect = source.height / source.width;
+  const cellHeight = Math.round(cellWidth * aspect) + 28;
+  const sheet = document.createElement('canvas');
+  sheet.width = columns * cellWidth;
+  sheet.height = Math.ceil(cells.length / columns) * cellHeight;
+  const ctx = sheet.getContext('2d', { alpha: false });
+  if (!ctx) throw new Error('无法创建联系表画布');
+  ctx.fillStyle = '#11141A';
+  ctx.fillRect(0, 0, sheet.width, sheet.height);
+  ctx.font = '16px sans-serif';
+  ctx.textBaseline = 'middle';
+  for (let index = 0; index < cells.length; index += 1) {
+    const cell = cells[index];
+    const x = (index % columns) * cellWidth;
+    const y = Math.floor(index / columns) * cellHeight;
+    ctx.drawImage(cell.bitmap, x, y, cellWidth, cellHeight - 28);
+    cell.bitmap.close();
+    ctx.fillStyle = '#E4E9F2';
+    ctx.fillText(cell.time.toFixed(3) + 's', x + 8, y + cellHeight - 14);
+  }
+  const blob = await new Promise((resolve, reject) => {
+    sheet.toBlob((value) => (value ? resolve(value) : reject(new Error('联系表编码失败'))), 'image/jpeg', 0.86);
+  });
+  const response = await fetch(p.endpoint + '/frame?name=' + encodeURIComponent(p.name), {
+    method: 'POST',
+    body: blob,
+    headers: { 'content-type': 'image/jpeg' },
+  });
+  if (!response.ok) throw new Error('联系表回传失败：HTTP ' + response.status);
+  return { width: sheet.width, height: sheet.height, bytes: blob.size, pageMs: Math.round(performance.now() - started) };
+})`;
+
+function defaultOutDir(): string {
+  return path.resolve(process.cwd(), '.ticktoon', 'shots');
+}
+
+function frameName(time: number): string {
+  return `frame-${Math.max(0, time).toFixed(3)}.png`;
+}
+
+function sheetName(): string {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  return `sheet-${stamp}.jpg`;
+}
+
+async function assertReachable(url: string): Promise<void> {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`页面 ${url} 不可达（${reason}）。先在项目目录启动服务器，例如在 examples 里执行 npm run dev`);
+  }
+}
+
+export class HostSession {
+  readonly browser: BrowserInfo;
+  readonly url: string;
+  private readonly connection: CdpConnection;
+  private readonly receiver: FrameReceiver;
+  private readonly settleDelay: number;
+  private readonly settleTimeout: number;
+  private readonly outDir: string;
+  private closed = false;
+
+  private constructor(
+    browser: BrowserInfo,
+    url: string,
+    connection: CdpConnection,
+    receiver: FrameReceiver,
+    options: SessionOptions,
+  ) {
+    this.browser = browser;
+    this.url = url;
+    this.connection = connection;
+    this.receiver = receiver;
+    this.settleDelay = options.settleDelay ?? 60;
+    this.settleTimeout = options.settleTimeout ?? 60000;
+    this.outDir = options.outDir ?? defaultOutDir();
+  }
+
+  static async open(options: SessionOptions = {}): Promise<HostSession> {
+    const url = options.url ?? process.env.TICKTOON_URL ?? DEFAULT_URL;
+    await assertReachable(url);
+    const browser = await ensureBrowser({ url, headless: options.headless ?? false });
+
+    const targets = await listTargets(browser.port);
+    const pages = targets.filter((target) => target.type === 'page' && target.webSocketDebuggerUrl);
+    const first = pages[0];
+    if (!first) throw new Error('宿主浏览器里没有可用的页面 target');
+
+    const wanted = new URL(url);
+    const prefix = `${wanted.origin}${wanted.pathname}`;
+    const match = pages.find((target) => target.url.startsWith(prefix)) ?? first;
+
+    const connection = await CdpConnection.open(match.webSocketDebuggerUrl as string);
+    await connection.send('Page.enable', {}, 15000);
+    await connection.send('Runtime.enable', {}, 15000);
+
+    if (!match.url.startsWith(prefix)) {
+      await connection.navigate(url, 90000);
+    }
+    await connection.waitFor('!!(document.querySelector("#mount canvas") || (window.__ticktoonCapture && window.__ticktoonCapture.canvas))',
+      options.readyTimeout ?? 90000);
+
+    const receiver = await startFrameReceiver();
+    return new HostSession(browser, url, connection, receiver, options);
+  }
+
+  /** Captures each time as a PNG on disk, in order. */
+  async capture(times: number[], outDir?: string): Promise<Shot[]> {
+    this.assertOpen();
+    const dir = outDir ?? this.outDir;
+    await mkdir(dir, { recursive: true });
+    const shots: Shot[] = [];
+    for (const time of times) {
+      const name = frameName(time);
+      const received = this.receiver.expect(name);
+      const result = await this.connection.evaluateWith<PageResult>(CAPTURE_SCRIPT, {
+        time,
+        endpoint: this.receiver.url,
+        name,
+        settleDelay: this.settleDelay,
+        settleTimeout: this.settleTimeout,
+      });
+      const buffer = await received;
+      const file = path.join(dir, name);
+      await writeFile(file, buffer);
+      shots.push({ time, path: file, bytes: buffer.length, width: result.width, height: result.height, pageMs: result.pageMs });
+    }
+    return shots;
+  }
+
+  /** Captures several times and returns one contact sheet JPEG. */
+  async sheet(times: number[], options: { columns?: number; cellWidth?: number; outDir?: string } = {}): Promise<Sheet> {
+    this.assertOpen();
+    if (!times.length) throw new Error('sheet 需要至少一个时间点');
+    const dir = options.outDir ?? this.outDir;
+    await mkdir(dir, { recursive: true });
+    const name = sheetName();
+    const received = this.receiver.expect(name);
+    const result = await this.connection.evaluateWith<PageResult>(SHEET_SCRIPT, {
+      times,
+      endpoint: this.receiver.url,
+      name,
+      columns: options.columns ?? 0,
+      cellWidth: options.cellWidth ?? 0,
+      settleDelay: this.settleDelay,
+      settleTimeout: this.settleTimeout,
+    });
+    const buffer = await received;
+    const file = path.join(dir, name);
+    await writeFile(file, buffer);
+    return { path: file, bytes: buffer.length, width: result.width, height: result.height, times, pageMs: result.pageMs };
+  }
+
+  /** Re-runs the page after the film changed; the browser itself stays up. */
+  async reload(): Promise<void> {
+    this.assertOpen();
+    await this.connection.reload(90000);
+    await this.connection.waitFor('!!(document.querySelector("#mount canvas") || (window.__ticktoonCapture && window.__ticktoonCapture.canvas))', 90000);
+  }
+
+  private assertOpen(): void {
+    if (this.closed) throw new Error('会话已关闭');
+  }
+
+  /** Drops the CDP connection and the receiver. The host browser keeps running. */
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.receiver.close();
+    this.connection.close();
+  }
+}
+
+export function openSession(options: SessionOptions = {}): Promise<HostSession> {
+  return HostSession.open(options);
+}

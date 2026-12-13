@@ -34,16 +34,24 @@
       "types": "./dist/compiler/index.d.ts",
       "import": "./dist/compiler/index.js"
     },
+    "./host": {
+      "types": "./dist/host/index.d.ts",
+      "import": "./dist/host/index.js"
+    },
     "./runtime/*": {
       "types": "./dist/runtime/*.d.ts",
       "import": "./dist/runtime/*.js"
     }
   },
   "files": [
+    "bin",
     "dist",
     "docs",
     "preview"
   ],
+  "bin": {
+    "ticktoon": "./bin/ticktoon.mjs"
+  },
   "publishConfig": {
     "registry": "https://registry.npmjs.org/"
   },
