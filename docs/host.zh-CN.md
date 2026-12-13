@@ -48,6 +48,17 @@ agent 每次调用都是一个独立的 Node 进程，所以单例不能放在�
 npx ticktoon shot 1.2 4.6 --headless
 ```
 
+## 导出
+
+`ticktoon export` 在同一个实例里跑完整片渲染。13 秒 1080p 的 3D 样片（390 帧 + 程序化音频）
+本机约 11.5 秒完成，产物 10.74 MB：
+
+- h264 1920×1080 / 30fps / 390 帧 / 6.9 Mbps
+- aac 音轨
+- 时长精确 13.000 秒
+
+导出调的是页面里的 `exportFilm`，也就是播放用的同一个 `tick(t)`：预览看到什么，导出的就是什么。
+
 ## 页面约定
 
 宿主不关心影片怎么写的，只要求页面提供定位和画布。默认约定（examples 就是这样）：
@@ -65,6 +76,16 @@ window.__ticktoonCapture = {
 };
 ```
 
+导出需要另一个钩子：一个返回 MP4 流的函数。引擎自带的 `preview/export-page.ts` 就是这个形状，
+examples 里只有一行：
+
+```js
+window.__ticktoonExport = (options) => exportFilm(film, { three, ...options });
+```
+
+宿主负责把流收成 Blob、POST 回本地端口、流式写盘——页面不需要知道文件在哪。
+大文件不走 CDP：`/file` 端点直接把请求体 pipe 到目标文件，宿主堆里不留整段视频。
+
 ## 命令
 
 | 命令 | 作用 |
@@ -72,6 +93,7 @@ window.__ticktoonCapture = {
 | `open [--url=] [--headless]` | 打开或复用宿主浏览器 |
 | `shot <时间...> [--out=]` | 每帧存一张 PNG，输出路径、尺寸、页内耗时 |
 | `sheet <时间...> [--columns=] [--cellWidth=]` | 页内拼联系表，回传一张 JPEG |
+| `export [--out=file.mp4]` | 整片渲染，边渲染边编码，直接写 MP4 |
 | `reload` | 影片代码变了，让页面重载；浏览器不重启 |
 | `status` | 端口、版本、profile 路径 |
 | `close` | 关浏览器（下一条命令会重新拉起） |

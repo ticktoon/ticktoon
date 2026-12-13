@@ -61,6 +61,7 @@ function printUsage() {
     '  open   [--url=...] [--headless]        打开或复用宿主浏览器',
     '  shot   <时间...> [--url=...] [--out=]  截若干帧为 PNG',
     '  sheet  <时间...> [--columns=] [--out=] 截若干帧并拼一张联系表',
+    '  export [--out=file.mp4]                在页面里渲染整片，直接写 MP4',
     '  reload [--url=...]                     让页面重新加载影片代码',
     '  status                                 查看宿主浏览器状态',
     '  close                                  关闭宿主浏览器',
@@ -105,6 +106,23 @@ async function main() {
       try {
         const sheet = await session.sheet(times, { ...(columns && Number.isFinite(columns) ? { columns } : {}), ...(outDir ? { outDir } : {}) });
         process.stdout.write(`${sheet.path}  ${sheet.width}x${sheet.height}  ${formatBytes(sheet.bytes)}  ${sheet.pageMs}ms  ${sheet.times.length} 帧\n`);
+      } finally {
+        session.close();
+      }
+      return;
+    }
+    case 'export': {
+      const target = typeof flags.out === 'string' ? flags.out : undefined;
+      const session = await openSession(sessionOptions);
+      try {
+        const result = await session.exportVideo({
+          ...(target ? { path: target } : {}),
+          onProgress: (progress, phase) => {
+            // Only redraw on a terminal; piping to a file should stay readable.
+            if (process.stdout.isTTY) process.stdout.write(`\r${phase} ${Math.round(progress * 100)}%   `);
+          },
+        });
+        process.stdout.write(`\r${result.path}  ${formatBytes(result.bytes)}  ${result.seconds}s\n`);
       } finally {
         session.close();
       }

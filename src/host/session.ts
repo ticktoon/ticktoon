@@ -10,7 +10,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ensureBrowser, type BrowserInfo } from './browser.js';
 import { CdpConnection, listTargets } from './cdp.js';
-import { startFrameReceiver, type FrameReceiver } from './receiver.js';
+import { startFrameReceiver, type HostReceiver } from './receiver.js';
 
 export interface SessionOptions {
   /** Page that hosts the player. Defaults to TICKTOON_URL or the examples dev server. */
@@ -50,6 +50,29 @@ interface PageResult {
   height: number;
   bytes: number;
   pageMs: number;
+}
+
+export type ExportPhase = 'starting' | 'rendering' | 'uploading' | 'done' | 'error';
+
+interface ExportState {
+  phase: ExportPhase;
+  progress: number;
+  bytes: number;
+  error: string | null;
+}
+
+export interface ExportResult {
+  path: string;
+  bytes: number;
+  seconds: number;
+}
+
+export interface ExportVideoOptions {
+  /** Destination file. Defaults to `<cwd>/.ticktoon/exports/film-<timestamp>.mp4`. */
+  path?: string;
+  onProgress?: (progress: number, phase: ExportPhase) => void;
+  pollInterval?: number;
+  timeout?: number;
 }
 
 const DEFAULT_URL = 'http://127.0.0.1:5180/';
@@ -163,8 +186,52 @@ const SHEET_SCRIPT = `(async (p) => {
   return { width: sheet.width, height: sheet.height, bytes: blob.size, pageMs: Math.round(performance.now() - started) };
 })`;
 
+/** Starts an export in the page, polls its progress, and streams the MP4 to disk. */
+const EXPORT_SCRIPT = `(p) => {
+  const state = { phase: 'starting', progress: 0, bytes: 0, error: null };
+  window.__ticktoonExportState = state;
+  const exporter = window.__ticktoonExport;
+  if (typeof exporter !== 'function') {
+    state.phase = 'error';
+    state.error = '页面没有暴露 window.__ticktoonExport，无法导出（见 docs/host.zh-CN.md 的页面约定）';
+    return state;
+  }
+  void (async () => {
+    try {
+      state.phase = 'rendering';
+      const stream = await exporter({ onProgress: (value) => { state.progress = value; } });
+      const chunks = [];
+      const reader = stream.getReader();
+      for (;;) {
+        const next = await reader.read();
+        if (next.done) break;
+        if (next.value) chunks.push(next.value);
+      }
+      const blob = new Blob(chunks, { type: 'video/mp4' });
+      state.phase = 'uploading';
+      const response = await fetch(p.endpoint + '/file?name=' + encodeURIComponent(p.name), {
+        method: 'POST',
+        body: blob,
+        headers: { 'content-type': 'video/mp4' },
+      });
+      if (!response.ok) throw new Error('导出回传失败：HTTP ' + response.status);
+      state.bytes = blob.size;
+      state.phase = 'done';
+    } catch (error) {
+      state.phase = 'error';
+      state.error = String((error && error.message) || error);
+    }
+  })();
+  return state;
+}`;
+
 function defaultOutDir(): string {
   return path.resolve(process.cwd(), '.ticktoon', 'shots');
+}
+
+function exportName(): string {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  return `film-${stamp}.mp4`;
 }
 
 function frameName(time: number): string {
@@ -190,7 +257,7 @@ export class HostSession {
   readonly browser: BrowserInfo;
   readonly url: string;
   private readonly connection: CdpConnection;
-  private readonly receiver: FrameReceiver;
+  private readonly receiver: HostReceiver;
   private readonly settleDelay: number;
   private readonly settleTimeout: number;
   private readonly outDir: string;
@@ -200,7 +267,7 @@ export class HostSession {
     browser: BrowserInfo,
     url: string,
     connection: CdpConnection,
-    receiver: FrameReceiver,
+    receiver: HostReceiver,
     options: SessionOptions,
   ) {
     this.browser = browser;
@@ -285,6 +352,35 @@ export class HostSession {
     const file = path.join(dir, name);
     await writeFile(file, buffer);
     return { path: file, bytes: buffer.length, width: result.width, height: result.height, times, pageMs: result.pageMs };
+  }
+
+  /**
+   * Renders the whole film to MP4 inside the page and streams it to disk.
+   * Requires the page to expose `window.__ticktoonExport`.
+   */
+  async exportVideo(options: ExportVideoOptions = {}): Promise<ExportResult> {
+    this.assertOpen();
+    const destination = options.path ?? path.resolve(process.cwd(), '.ticktoon', 'exports', exportName());
+    await mkdir(path.dirname(destination), { recursive: true });
+    const name = path.basename(destination);
+    const received = this.receiver.expectFile(name, destination);
+    const started = Date.now();
+
+    await this.connection.evaluateWith(EXPORT_SCRIPT, { endpoint: this.receiver.url, name });
+
+    const deadline = started + (options.timeout ?? 15 * 60 * 1000);
+    for (;;) {
+      const state = await this.connection.evaluate<ExportState | null>('window.__ticktoonExportState || null', { timeout: 30000 });
+      if (!state) throw new Error('页面没有开始导出');
+      if (state.phase === 'error') throw new Error(state.error ?? '导出失败');
+      options.onProgress?.(state.progress, state.phase);
+      if (state.phase === 'done') break;
+      if (Date.now() > deadline) throw new Error('导出超时');
+      await new Promise((resolve) => setTimeout(resolve, options.pollInterval ?? 300));
+    }
+
+    const bytes = await received;
+    return { path: destination, bytes, seconds: Math.round((Date.now() - started) / 100) / 10 };
   }
 
   /** Re-runs the page after the film changed; the browser itself stays up. */
