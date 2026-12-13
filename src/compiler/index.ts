@@ -126,7 +126,10 @@ export async function compileFilm(files: readonly FilmSourceFile[], options: Com
         setup(build) {
           build.onResolve({ filter: /.*/ }, (args) => {
             if (args.importer === '') {
-              if (args.path === entry) return { path: entry, namespace: 'ticktoon-film' };
+              // esbuild resolves an entry that exists on disk relative to
+              // absWorkingDir and reports './film.mjs', so compare normalized ids
+              // rather than the raw string.
+              if (sameEntry(args.path, entry)) return { path: entry, namespace: 'ticktoon-film' };
               return { errors: [{ text: `Unknown film entry: ${args.path}` }] };
             }
             if (!args.path.startsWith('.')) {
@@ -258,9 +261,10 @@ function scanSource(file: string, source: string, options: CompileFilmOptions): 
     if (resource) {
       const [type, name] = resource;
       if (!resources.has(`${type}:${name}`)) {
+        const method = type === 'image' ? 'img' : type;
         diagnostics.push(atNode(
           'FILM_RESOURCE_MISSING',
-          `api.${type}("${name}") has no matching declared ${type} resource`,
+          `api.${method}("${name}") has no matching declared ${type} resource`,
           node,
           file,
         ));
@@ -346,7 +350,9 @@ function literalResourceCall(node: AstNode): [string, string] | null {
   if (!match) return null;
   const first = (node.arguments as AstNode[] | undefined)?.[0];
   if (!first || first.type !== 'Literal' || typeof first.value !== 'string') return null;
-  return [match[1]!, first.value];
+  // `api.img` reads an `image` resource; the method name is an authoring detail,
+  // while the declared type is what the runtime looks up.
+  return [match[1] === 'img' ? 'image' : match[1]!, first.value];
 }
 
 function memberPath(node: AstNode | undefined): string {
@@ -403,6 +409,14 @@ function resolveRelative(specifier: string, importer: string, files: Map<string,
   const candidate = normalizeId(path.join(base, specifier));
   const variants = [candidate, `${candidate}.mjs`, `${candidate}.js`, path.join(candidate, 'index.mjs'), path.join(candidate, 'index.js')];
   return variants.find((variant) => files.has(variant)) ?? null;
+}
+
+function sameEntry(candidate: string, entry: string): boolean {
+  try {
+    return normalizeId(candidate) === entry;
+  } catch {
+    return false;
+  }
 }
 
 function normalizeId(id: string): string {

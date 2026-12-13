@@ -23,7 +23,7 @@ await Promise.all([
 
 await build({
   absWorkingDir: root,
-  entryPoints: ['preview/preview-panel.ts', 'preview/preview-page.ts', 'preview/export-page.ts'],
+  entryPoints: ['preview/preview-panel.ts', 'preview/preview-page.ts', 'preview/export-page.ts', 'preview/code-page.ts'],
   outdir: dist,
   chunkNames: 'chunks/[name]-[hash]',
   bundle: true,
@@ -49,6 +49,7 @@ await Promise.all([
   copyFile(path.join(root, 'preview/preview-panel.html'), path.join(dist, 'preview-panel.html')),
   copyFile(path.join(root, 'preview/preview-page.html'), path.join(dist, 'preview-page.html')),
   copyFile(path.join(root, 'preview/export-page.html'), path.join(dist, 'export-page.html')),
+  copyFile(path.join(root, 'preview/code-page.html'), path.join(dist, 'code-page.html')),
   copyFile(path.join(threeDir, 'three.module.js'), path.join(dist, 'three.module.js')),
   copyFile(path.join(threeDir, 'three.core.js'), path.join(dist, 'three.core.js')),
   writeFile(path.join(dist, 'ENGINE_VERSION.txt'), `${new Date().toISOString()}\nsource: ticktoon protocol v${protocolVersion}\n`),

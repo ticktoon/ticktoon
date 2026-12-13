@@ -31,6 +31,18 @@ Ticktoon is suited to code-authored video and browser applications that need fra
 
 ![Ticktoon examples showing video preview, playback controls, and scene source code](https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/example_snapshot.jpg)
 
+## Quick start
+
+```bash
+npx ticktoon                  # a project: film.mjs, ticktoon.json, AGENTS.md
+npx ticktoon shot 1.2 4.6     # frames, as PNG
+npx ticktoon render           # MP4
+```
+
+Node 22+ and Chrome. A film is one function — `export function tick(frame)` — and the CLI
+brings its own render page and loopback server, so there is no bundler, dev server or page
+convention to set up. `AGENTS.md` is the contract an agent reads before writing the film.
+
 ## What you can build with it
 
 **A frame is a canvas drawn by a function of absolute time.** A film factory is evaluated once, then `tick(frame)` paints each frame onto the same canvas and returns. Helper functions and `imp` draw units can split the code by layer or behavior, but they share one global `api.t`; there are no scene-local clocks or setup/dispose lifecycles.

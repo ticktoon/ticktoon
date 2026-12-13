@@ -10,10 +10,16 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ensureBrowser, type BrowserInfo } from './browser.js';
 import { CdpConnection, listTargets } from './cdp.js';
+import { buildFilmPayload, packageDistDir } from './project.js';
+import { readPreviewState } from './preview.js';
 import { startFrameReceiver, type HostReceiver } from './receiver.js';
 
 export interface SessionOptions {
-  /** Page that hosts the player. Defaults to TICKTOON_URL or the examples dev server. */
+  /** Project directory. When set, the host serves and compiles the film itself. */
+  project?: string;
+  /** Reuse a live `ticktoon preview` page for the same project. Defaults to true. */
+  reusePreview?: boolean;
+  /** Page that hosts the player. Ignored when `project` is set. */
   url?: string;
   headless?: boolean;
   /** Extra wait after the readout reaches the requested time, in ms. */
@@ -253,14 +259,26 @@ async function assertReachable(url: string): Promise<void> {
   }
 }
 
+const CANVAS_READY = '!!(document.querySelector("#mount canvas") || (window.__ticktoonCapture && window.__ticktoonCapture.canvas))';
+const PAGE_READY = '!!window.__ticktoonReady';
+
+export interface FilmInfo {
+  width: number;
+  height: number;
+  fps: number;
+  duration: number;
+}
+
 export class HostSession {
   readonly browser: BrowserInfo;
   readonly url: string;
+  private filmInfo: FilmInfo | null;
   private readonly connection: CdpConnection;
   private readonly receiver: HostReceiver;
   private readonly settleDelay: number;
   private readonly settleTimeout: number;
   private readonly outDir: string;
+  private readonly project: boolean;
   private closed = false;
 
   private constructor(
@@ -269,42 +287,107 @@ export class HostSession {
     connection: CdpConnection,
     receiver: HostReceiver,
     options: SessionOptions,
+    film: FilmInfo | null,
   ) {
     this.browser = browser;
     this.url = url;
+    this.filmInfo = film;
     this.connection = connection;
     this.receiver = receiver;
     this.settleDelay = options.settleDelay ?? 60;
     this.settleTimeout = options.settleTimeout ?? 60000;
     this.outDir = options.outDir ?? defaultOutDir();
+    this.project = options.project !== undefined;
   }
 
   static async open(options: SessionOptions = {}): Promise<HostSession> {
-    const url = options.url ?? process.env.TICKTOON_URL ?? DEFAULT_URL;
-    await assertReachable(url);
-    const browser = await ensureBrowser({ url, headless: options.headless ?? false });
+    const project = options.project ? path.resolve(options.project) : null;
+    const readyTimeout = options.readyTimeout ?? 90000;
+    let receiver: HostReceiver | null = null;
+    let url: string;
+    let sharedPage = false;
 
-    const targets = await listTargets(browser.port);
-    const pages = targets.filter((target) => target.type === 'page' && target.webSocketDebuggerUrl);
-    const first = pages[0];
-    if (!first) throw new Error('宿主浏览器里没有可用的页面 target');
-
-    const wanted = new URL(url);
-    const prefix = `${wanted.origin}${wanted.pathname}`;
-    const match = pages.find((target) => target.url.startsWith(prefix)) ?? first;
-
-    const connection = await CdpConnection.open(match.webSocketDebuggerUrl as string);
-    await connection.send('Page.enable', {}, 15000);
-    await connection.send('Runtime.enable', {}, 15000);
-
-    if (!match.url.startsWith(prefix)) {
-      await connection.navigate(url, 90000);
+    if (project) {
+      // A running `preview` already owns a page for this project: reuse it
+      // instead of navigating the window to a second server that dies when this
+      // short-lived command exits.
+      const shared = options.reusePreview === false ? null : await readPreviewState(project);
+      if (shared) {
+        url = shared.url;
+        sharedPage = true;
+      } else {
+        // One loopback port carries the page, the compiled film and the declared
+        // assets, so a project needs neither a bundler nor a dev server.
+        receiver = await startFrameReceiver({
+          staticRoot: packageDistDir(import.meta.url),
+          projectRoot: project,
+          getFilm: (base) => buildFilmPayload(project, base),
+        });
+        url = `${receiver.url}/code-page.html`;
+      }
+    } else {
+      url = options.url ?? process.env.TICKTOON_URL ?? DEFAULT_URL;
+      await assertReachable(url);
     }
-    await connection.waitFor('!!(document.querySelector("#mount canvas") || (window.__ticktoonCapture && window.__ticktoonCapture.canvas))',
-      options.readyTimeout ?? 90000);
 
-    const receiver = await startFrameReceiver();
-    return new HostSession(browser, url, connection, receiver, options);
+    let connection: CdpConnection | null = null;
+    try {
+      const browser = await ensureBrowser({ url, headless: options.headless ?? false });
+      const targets = await listTargets(browser.port);
+      const pages = targets.filter((target) => target.type === 'page' && target.webSocketDebuggerUrl);
+      const first = pages[0];
+      if (!first) throw new Error('宿主浏览器里没有可用的页面 target');
+
+      const wanted = new URL(url);
+      const prefix = `${wanted.origin}${wanted.pathname}`;
+      const match = pages.find((target) => target.url.startsWith(prefix)) ?? first;
+
+      connection = await CdpConnection.open(match.webSocketDebuggerUrl as string);
+      await connection.send('Page.enable', {}, 15000);
+      await connection.send('Runtime.enable', {}, 15000);
+      if (!match.url.startsWith(prefix)) await connection.navigate(url, readyTimeout);
+
+      let film: FilmInfo | null = null;
+      if (project) {
+        // A reused preview page holds the film it was loaded with. Reload before
+        // measuring anything, so a capture never returns frames from the version
+        // that was on disk when `preview` started.
+        if (sharedPage) await connection.reload(readyTimeout);
+        // The page reports its own failure, so a compile error arrives as a
+        // readable message instead of a timeout.
+        await connection.waitFor(PAGE_READY, readyTimeout);
+        const ready = await connection.evaluate<{ ok: boolean; error?: string } & FilmInfo>('window.__ticktoonReady');
+        if (!ready?.ok) throw new Error(ready?.error ?? '页面没有就绪');
+        film = { width: ready.width ?? 0, height: ready.height ?? 0, fps: ready.fps ?? 0, duration: ready.duration ?? 0 };
+      } else {
+        await connection.waitFor(CANVAS_READY, readyTimeout);
+      }
+
+      receiver ??= await startFrameReceiver();
+      return new HostSession(browser, url, connection, receiver, options, film);
+    } catch (error) {
+      connection?.close();
+      receiver?.close();
+      throw error;
+    }
+  }
+
+  /** Geometry reported by the page; null for a hand-written page. */
+  get film(): FilmInfo | null {
+    return this.filmInfo;
+  }
+
+  /** Re-reads the geometry the page reports, after the film changed. */
+  async refreshFilm(): Promise<FilmInfo | null> {
+    this.assertOpen();
+    if (!this.project) return this.filmInfo;
+    const ready = await this.connection.evaluate<{ ok: boolean; error?: string } & FilmInfo>('window.__ticktoonReady || null');
+    if (!ready?.ok) {
+      this.filmInfo = null;
+      return null;
+    }
+    this.filmInfo = { width: ready.width ?? 0, height: ready.height ?? 0, fps: ready.fps ?? 0, duration: ready.duration ?? 0 };
+    return this.filmInfo;
   }
 
   /** Captures each time as a PNG on disk, in order. */
@@ -384,10 +467,14 @@ export class HostSession {
   }
 
   /** Re-runs the page after the film changed; the browser itself stays up. */
-  async reload(): Promise<void> {
+  async reload(timeout = 90000): Promise<void> {
     this.assertOpen();
-    await this.connection.reload(90000);
-    await this.connection.waitFor('!!(document.querySelector("#mount canvas") || (window.__ticktoonCapture && window.__ticktoonCapture.canvas))', 90000);
+    await this.connection.reload(timeout);
+    await this.connection.waitFor(this.project ? PAGE_READY : CANVAS_READY, timeout);
+    if (this.project) {
+      const ready = await this.connection.evaluate<{ ok: boolean; error?: string }>('window.__ticktoonReady');
+      if (!ready?.ok) throw new Error(ready?.error ?? '页面重新加载后没有就绪');
+    }
   }
 
   private assertOpen(): void {

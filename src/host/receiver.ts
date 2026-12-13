@@ -1,15 +1,31 @@
 /**
- * Loopback receiver for bytes produced inside the page.
+ * Loopback server shared by every host session.
  *
- * Frames and videos travel as raw bodies over HTTP instead of base64 through CDP:
- * a 1080p PNG is a few megabytes and an MP4 can be far larger, and
- * Runtime.evaluate would pay serialization twice for a value we only want on disk.
+ * Two jobs on one port:
  *
- * `POST /frame` buffers a small artifact in memory; `POST /file` streams straight
- * into a destination file so exports never sit in the host's heap.
+ * - **Serve the runtime page.** A project needs a page that can hold the film's
+ *   canvas, and a page needs an origin. Serving the engine's own `code-page`
+ *   plus the compiled film keeps that inside the package, so nothing external
+ *   (vite, a dev server, a hand-written page) has to exist.
+ * - **Receive bytes from the page.** Frames and videos travel as raw bodies
+ *   instead of base64 through CDP: a 1080p PNG is a few megabytes and an MP4 can
+ *   be far larger, and `Runtime.evaluate` would pay serialization twice for a
+ *   value we only want on disk. `POST /frame` buffers a small artifact;
+ *   `POST /file` streams straight into a destination file.
  */
-import { createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
+import path from 'node:path';
+
+export interface HostServerOptions {
+  /** Directory holding `code-page.html` and its bundle, usually the package's `dist`. */
+  staticRoot?: string;
+  /** Project root that `/asset/*` resolves against. */
+  projectRoot?: string;
+  /** Produces the film the page should render; called on each `/film` request. */
+  getFilm?: (baseUrl: string) => Promise<{ film?: unknown; error?: string }>;
+}
 
 export interface HostReceiver {
   /** Base URL the page posts to, e.g. `http://127.0.0.1:53124`. */
@@ -31,12 +47,83 @@ interface FileEntry extends PendingEntry {
   destPath: string;
 }
 
-export async function startFrameReceiver(): Promise<HostReceiver> {
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
+  '.bin': 'application/octet-stream',
+  '.wasm': 'application/wasm',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.mp4': 'video/mp4',
+};
+
+function mimeOf(file: string): string {
+  return MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
+}
+
+/** Resolves `relative` under `root`, refusing anything that escapes it. */
+function within(root: string, relative: string): string | null {
+  // URL paths arrive with a leading slash; on Windows path.resolve would treat
+  // that as the drive root and land outside the served tree.
+  const target = path.resolve(root, relative.replace(/^[/\\]+/, ''));
+  const base = path.resolve(root);
+  if (target !== base && !target.startsWith(base + path.sep)) return null;
+  return target;
+}
+
+export async function startFrameReceiver(options: HostServerOptions = {}): Promise<HostReceiver> {
+  const { staticRoot, projectRoot, getFilm } = options;
   const pendingFrames = new Map<string, PendingEntry>();
   const pendingFiles = new Map<string, FileEntry>();
+  let baseUrl = '';
+
+  const send = (response: import('node:http').ServerResponse, status: number, body: string, type = 'text/plain; charset=utf-8'): void => {
+    response.writeHead(status, { 'content-type': type });
+    response.end(body);
+  };
+
+  async function serveFile(
+    response: import('node:http').ServerResponse,
+    file: string,
+    method: string,
+  ): Promise<void> {
+    try {
+      const info = await stat(file);
+      if (!info.isFile()) {
+        send(response, 404, 'not found');
+        return;
+      }
+      response.writeHead(200, {
+        'content-type': mimeOf(file),
+        'content-length': info.size,
+        'cache-control': 'no-store',
+      });
+      if (method === 'HEAD') {
+        response.end();
+        return;
+      }
+      createReadStream(file).pipe(response);
+    } catch {
+      send(response, 404, 'not found');
+    }
+  }
+
   const server: Server = createServer((request, response) => {
     response.setHeader('access-control-allow-origin', '*');
-    response.setHeader('access-control-allow-methods', 'POST, OPTIONS');
+    response.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
     response.setHeader('access-control-allow-headers', 'content-type');
     response.setHeader('cache-control', 'no-store');
 
@@ -47,9 +134,61 @@ export async function startFrameReceiver(): Promise<HostReceiver> {
     }
 
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+
+    const method = request.method ?? 'GET';
+    if (method === 'GET' || method === 'HEAD') {
+      void (async () => {
+        try {
+          if (url.pathname === '/') {
+            response.writeHead(302, { location: '/code-page.html' });
+            response.end();
+            return;
+          }
+
+          if (url.pathname === '/film') {
+            if (!getFilm) {
+              send(response, 404, 'this session serves no film', 'text/plain; charset=utf-8');
+              return;
+            }
+            const payload = await getFilm(baseUrl);
+            send(response, payload.error ? 500 : 200, JSON.stringify(payload), 'application/json; charset=utf-8');
+            return;
+          }
+
+          if (url.pathname.startsWith('/asset/')) {
+            if (!projectRoot) {
+              send(response, 404, 'this session serves no assets');
+              return;
+            }
+            const relative = decodeURIComponent(url.pathname.slice('/asset/'.length));
+            const file = within(projectRoot, relative);
+            if (!file) {
+              send(response, 403, 'forbidden');
+              return;
+            }
+            await serveFile(response, file, method);
+            return;
+          }
+
+          if (!staticRoot) {
+            send(response, 404, 'not found');
+            return;
+          }
+          const file = within(staticRoot, decodeURIComponent(url.pathname));
+          if (!file) {
+            send(response, 403, 'forbidden');
+            return;
+          }
+          await serveFile(response, file, method);
+        } catch (error) {
+          send(response, 500, error instanceof Error ? error.message : String(error));
+        }
+      })();
+      return;
+    }
+
     if (request.method !== 'POST' || (url.pathname !== '/frame' && url.pathname !== '/file')) {
-      response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
-      response.end('not found');
+      send(response, 404, 'not found');
       return;
     }
 
@@ -58,8 +197,7 @@ export async function startFrameReceiver(): Promise<HostReceiver> {
     if (url.pathname === '/file') {
       const entry = pendingFiles.get(name);
       if (!entry) {
-        response.writeHead(409, { 'content-type': 'text/plain; charset=utf-8' });
-        response.end(`unexpected file: ${name}`);
+        send(response, 409, `unexpected file: ${name}`);
         return;
       }
       pendingFiles.delete(name);
@@ -87,8 +225,7 @@ export async function startFrameReceiver(): Promise<HostReceiver> {
 
     const entry = pendingFrames.get(name);
     if (!entry) {
-      response.writeHead(409, { 'content-type': 'text/plain; charset=utf-8' });
-      response.end(`unexpected frame: ${name}`);
+      send(response, 409, `unexpected frame: ${name}`);
       return;
     }
     pendingFrames.delete(name);
@@ -120,7 +257,7 @@ export async function startFrameReceiver(): Promise<HostReceiver> {
     server.close();
     throw new Error('无法为回传分配本地端口');
   }
-  const baseUrl = `http://127.0.0.1:${address.port}`;
+  baseUrl = `http://127.0.0.1:${address.port}`;
 
   function arm<T>(map: Map<string, PendingEntry>, name: string, timeout: number, make: (entry: PendingEntry) => PendingEntry): Promise<T> {
     const existing = map.get(name);
