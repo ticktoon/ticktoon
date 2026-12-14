@@ -2,6 +2,8 @@
 
 **Status:** `3.0.0-beta.2`, prerelease on the npm `next` tag. Protocol version `3.0`. `latest` remains the 2.x line until 3.0 is promoted.
 
+**Audience:** anyone evaluating 3.0 or upgrading from 2.x. This is a changelog, not an authoring or API reference — see the generated `AGENTS.md` for film authoring and [Engine Usage](engine.md) for API details.
+
 Ticktoon 3.0 is a breaking rewrite. It removes scenes and the scene lifecycle, collapses the runtime to one absolute timeline, and moves authoring into a TypeScript project with a built-in workbench.
 
 ## Highlights
@@ -128,4 +130,4 @@ api.model('assets/city.glb');      // managed GLB component
 
 - [Engine usage](engine.md) · [简体中文](engine.zh-CN.md)
 - [Internals](internals.md) · [简体中文](internals.zh-CN.md)
-- [Protocol types](../src/protocol.ts)
+- [Protocol types](../dist/protocol.d.ts)

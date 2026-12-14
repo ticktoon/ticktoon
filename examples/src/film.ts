@@ -128,6 +128,18 @@ const CODE_TOKENS = CODE_LINES.map((line) => {
 
 // ----------------------------------------------------------- sound (film-side)
 // All audio is authored here as PCM; the engine only schedules and mixes it.
+//
+// The score is a short arrangement, not one loop held at one level: riser,
+// first groove, a cut into the 3D world, second groove, build, a breath, then
+// the CTA. Three things the previous version got wrong are fixed by
+// construction:
+//
+//   - the bed no longer doubles the picture-locked impacts. Two hits summing on
+//     the same frame is what made the mix feel like it was about to clip.
+//   - every voice is authored at a level that already leaves headroom, instead
+//     of being normalised up to the ceiling and then multiplied by a cue gain.
+//   - bass is a round sub with a second harmonic, not a low-passed saw: a 43 Hz
+//     saw is inaudible on a laptop, so all you heard was its harmonics beating.
 const SR = 48000;
 const TAU = Math.PI * 2;
 const pcmOf = (seconds) => new Float32Array(Math.max(1, Math.round(seconds * SR)));
@@ -137,209 +149,480 @@ function aEnv(t, dur, attack, release) {
     * Math.min(1, Math.max(0, (dur - t) / Math.max(0.0001, release)));
 }
 
-function addTone(buf, at, dur, freq, opts = {}) {
-  const gain = opts.gain ?? 0.1;
-  const wave = opts.wave ?? 'sine';
-  const attack = opts.attack ?? 0.005;
-  const release = opts.release ?? Math.min(0.08, dur * 0.5);
-  const start = Math.floor(at * SR);
-  const frames = Math.min(buf.length - start, Math.floor(dur * SR));
-  for (let i = 0; i < frames; i++) {
-    const t = i / SR;
-    const ph = TAU * freq * t;
-    let v;
-    if (wave === 'saw') {
-      const p = ph / TAU;
-      v = 2 * (p - Math.floor(p + 0.5));
-    } else if (wave === 'tri') {
-      const p = ph / TAU;
-      v = 4 * Math.abs(p - Math.floor(p + 0.5)) - 1;
-    } else {
-      v = Math.sin(ph);
-    }
-    buf[start + i] += v * aEnv(t, dur, attack, release) * gain;
-  }
+/** Rational soft clip: near-linear below 0.4, never exceeds 1. */
+function sat(x) {
+  if (x > 3) return 1;
+  if (x < -3) return -1;
+  const x2 = x * x;
+  return (x * (27 + x2)) / (27 + 9 * x2);
 }
 
-function addNoise(buf, at, dur, opts = {}) {
-  const gain = opts.gain ?? 0.05;
-  const attack = opts.attack ?? 0.002;
-  const release = opts.release ?? dur;
-  const cutoff = opts.cutoff ?? 1;
-  const sweep = opts.sweep ?? 0;
-  const start = Math.floor(at * SR);
-  const frames = Math.min(buf.length - start, Math.floor(dur * SR));
-  let low = 0;
-  let seed = (opts.seed ?? 1) >>> 0;
-  for (let i = 0; i < frames; i++) {
-    const t = i / SR;
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    const n = (seed / 0xffffffff) * 2 - 1;
-    const k = Math.min(0.99, cutoff * (1 + sweep * (t / dur)));
-    low += (n - low) * k;
-    buf[start + i] += low * aEnv(t, dur, attack, release) * gain;
-  }
-}
-
-function addKick(buf, at, gain = 0.26) {
-  const dur = 0.34;
-  const start = Math.floor(at * SR);
-  const frames = Math.min(buf.length - start, Math.floor(dur * SR));
-  for (let i = 0; i < frames; i++) {
-    const t = i / SR;
-    const f = 46 + 92 * Math.exp(-t * 26);
-    const v = Math.sin(TAU * f * t) * Math.exp(-t * 7) + Math.exp(-t * 260) * 0.5;
-    buf[start + i] += v * gain;
-  }
-}
-
-function addHat(buf, at, gain = 0.04, seed = 1) {
-  const dur = 0.05;
-  const start = Math.floor(at * SR);
-  const frames = Math.min(buf.length - start, Math.floor(dur * SR));
-  let state = (seed * 2654435761) >>> 0;
-  for (let i = 0; i < frames; i++) {
-    const t = i / SR;
+/** One RNG so every noise layer is reproducible from a seed. */
+function noise(seed) {
+  let state = seed >>> 0 || 1;
+  return () => {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    const n = (state / 0xffffffff) * 2 - 1;
-    buf[start + i] += n * Math.exp(-t * 90) * gain;
+    return (state / 0xffffffff) * 2 - 1;
+  };
+}
+
+/**
+ * Round bass. The fundamental sits in 80-200 Hz on purpose: that is the octave
+ * a laptop or phone can actually reproduce. A sub-octave is mixed in quietly for
+ * real speakers, and the harmonics keep the note audible on small ones.
+ */
+function addSub(buf, at, dur, freq, gain = 0.1, attack = 0.012, sub = 0.3) {
+  const start = Math.floor(at * SR);
+  const frames = Math.min(buf.length - start, Math.floor(dur * SR));
+  for (let i = 0; i < frames; i++) {
+    const t = i / SR;
+    const ph = TAU * freq * t;
+    const v = Math.sin(ph) * 0.62
+      + Math.sin(ph * 2) * 0.2
+      + Math.sin(ph * 3) * 0.07
+      + Math.sin(ph * 0.5) * sub;
+    const env = aEnv(t, dur, attack, Math.min(0.18, dur * 0.45));
+    buf[start + i] += sat(v * 1.05) * env * gain;
   }
 }
 
-function addBass(buf, at, dur, freq, gain = 0.1) {
+function addKick(buf, at, gain = 0.3) {
+  const dur = 0.36;
   const start = Math.floor(at * SR);
   const frames = Math.min(buf.length - start, Math.floor(dur * SR));
+  for (let i = 0; i < frames; i++) {
+    const t = i / SR;
+    const f = 58 + 104 * Math.exp(-t * 32);
+    const body = Math.sin(TAU * f * t) * Math.exp(-t * 6.5);
+    // A 1.5 kHz sine tick instead of a full-band noise click: it reads as
+    // attack rather than as a crack, and it costs almost no headroom.
+    const tick = Math.sin(TAU * 1500 * t) * Math.exp(-t * 240) * 0.18;
+    buf[start + i] += sat((body + tick) * 1.25) * gain;
+  }
+}
+
+/** High-passed noise. Subtracting one low-pass keeps the hiss out of the low mids. */
+function addHat(buf, at, gain = 0.04, seed = 1, decay = 70) {
+  const dur = 0.06;
+  const start = Math.floor(at * SR);
+  const frames = Math.min(buf.length - start, Math.floor(dur * SR));
+  const rand = noise(seed);
   let low = 0;
   for (let i = 0; i < frames; i++) {
     const t = i / SR;
-    const ph = TAU * freq * t;
-    const saw = 2 * (ph / TAU - Math.floor(ph / TAU + 0.5));
-    low += (saw - low) * 0.12;
-    buf[start + i] += low * aEnv(t, dur, 0.004, 0.03) * gain;
+    const n = rand();
+    low += (n - low) * 0.35;
+    // The 0.1 ms ramp matters: unfiltered noise starts at full amplitude on
+    // sample zero, and that step is a click at 48 kHz, however short the hat is.
+    buf[start + i] += (n - low) * Math.exp(-t * decay) * Math.min(1, t * 8000) * gain;
   }
 }
 
-function addPluck(buf, at, freq, gain = 0.03) {
-  const dur = 0.4;
+/**
+ * Noise through a 1.2-3.5 kHz band. This is the layer that makes a groove
+ * legible on a small speaker: without it the whole mix sits in 200-600 Hz and
+ * reads as one continuous low-mid drone.
+ */
+function addSnap(buf, at, gain = 0.06, seed = 7) {
+  const dur = 0.16;
+  const start = Math.floor(at * SR);
+  const frames = Math.min(buf.length - start, Math.floor(dur * SR));
+  const rand = noise(seed);
+  const kHigh = Math.min(0.9, 1 - Math.exp((-TAU * 3500) / SR));
+  const kLow = Math.min(0.9, 1 - Math.exp((-TAU * 1200) / SR));
+  let lp = 0;
+  let lp2 = 0;
+  for (let i = 0; i < frames; i++) {
+    const t = i / SR;
+    const n = rand();
+    lp += (n - lp) * kHigh;
+    lp2 += (lp - lp2) * kLow;
+    const band = lp - lp2;
+    const env = (1 - Math.exp(-t * 900)) * Math.exp(-t * 36);
+    buf[start + i] += band * env * gain;
+  }
+}
+
+/**
+ * Snare: a short pitched body under a band of noise, with a tail that rings
+ * past the hit. This is the backbeat. Without it a four-on-floor kick plus
+ * sixteenth hats reads as light electronica rather than a promo track, no
+ * matter how loud the low end is.
+ */
+function addSnare(buf, at, gain = 0.1, opts = {}) {
+  const dur = opts.dur ?? 0.22;
+  const decay = opts.decay ?? 15;
+  const start = Math.floor(at * SR);
+  const frames = Math.min(buf.length - start, Math.floor(dur * SR));
+  const rand = noise(opts.seed ?? 0x2f6e2b1);
+  const kHigh = Math.min(0.9, 1 - Math.exp((-TAU * 7200) / SR));
+  const kLow = Math.min(0.9, 1 - Math.exp((-TAU * 1100) / SR));
+  let lp = 0;
+  let lp2 = 0;
+  for (let i = 0; i < frames; i++) {
+    const t = i / SR;
+    const body = Math.sin(TAU * 196 * t) * Math.exp(-t * 32) * 0.5;
+    const n = rand();
+    lp += (n - lp) * kHigh;
+    lp2 += (lp - lp2) * kLow;
+    const rattle = (lp - lp2) * (Math.exp(-t * decay) * 0.8 + Math.exp(-t * 5) * 0.2) * Math.min(1, t * 2500);
+    buf[start + i] += sat((body + rattle * 2.2) * 1.2) * gain;
+  }
+}
+
+/**
+ * Chord stab: six harmonics per note with 1/n weighting, which is a sawtooth
+ * without the aliasing of a naive one. Fast attack, fast decay — this is the
+ * "promo" accent, and it lands on the same grid as the kick.
+ */
+function addStab(buf, at, freqs, gain = 0.04, dur = 0.26) {
   const start = Math.floor(at * SR);
   const frames = Math.min(buf.length - start, Math.floor(dur * SR));
   for (let i = 0; i < frames; i++) {
     const t = i / SR;
-    const env = (1 - Math.exp(-t * 140)) * Math.exp(-t * 8);
-    const ph = TAU * freq * t;
-    const v = Math.sin(ph) * 0.6 + Math.sin(ph * 2) * 0.25 + Math.sin(ph * 3.01) * 0.1;
-    buf[start + i] += v * env * gain;
+    let v = 0;
+    for (const f of freqs) {
+      for (let n = 1; n <= 6; n++) {
+        const fn = f * n;
+        if (fn > 11000) break;
+        // The 1.004 detune pair is what makes it sound like a section, not one
+        // synth patch.
+        // Both detuned copies start at phase zero. Giving the second one an
+        // offset would mean the sum does not start at zero, and a non-zero
+        // first sample is a click, not an attack.
+        v += (Math.sin(TAU * fn * t) + Math.sin(TAU * fn * 1.004 * t)) / (n * 1.6);
+      }
+    }
+    const env = (1 - Math.exp(-t * 500)) * Math.exp(-t * 13);
+    buf[start + i] += v * env * gain * 0.5;
   }
 }
 
-function addPad(buf, at, dur, freq, gain = 0.05, pump = 0) {
-  const attack = Math.min(0.55, dur * 0.3);
-  const release = Math.min(0.8, dur * 0.4);
+/** Open hat on the offbeat: the "breath" of a dance groove. */
+function addOpenHat(buf, at, gain = 0.04, seed = 11) {
+  const dur = 0.2;
+  const start = Math.floor(at * SR);
+  const frames = Math.min(buf.length - start, Math.floor(dur * SR));
+  const rand = noise(seed);
+  let low = 0;
+  let low2 = 0;
+  for (let i = 0; i < frames; i++) {
+    const t = i / SR;
+    const n = rand();
+    low += (n - low) * 0.55;
+    low2 += (low - low2) * 0.12;
+    const env = (1 - Math.exp(-t * 1200)) * Math.exp(-t * 13);
+    buf[start + i] += (low - low2) * env * gain;
+  }
+}
+
+/** Two-operator FM bell: musical, and its partials decay together. */
+function addBell(buf, at, freq, gain = 0.02, opts = {}) {
+  const dur = opts.dur ?? 0.8;
+  const decay = opts.decay ?? 9;
+  const index = opts.index ?? 1.5;
+  const ratio = opts.ratio ?? 2.0;
   const start = Math.floor(at * SR);
   const frames = Math.min(buf.length - start, Math.floor(dur * SR));
   for (let i = 0; i < frames; i++) {
     const t = i / SR;
-    const duck = pump > 0 ? 0.55 + 0.45 * Math.min(1, ((at + t) % pump) / 0.16) : 1;
+    const mod = Math.sin(TAU * freq * ratio * t) * index * Math.exp(-t * decay * 0.8);
+    const env = (1 - Math.exp(-t * 320)) * Math.exp(-t * decay);
+    buf[start + i] += Math.sin(TAU * freq * t + mod) * env * gain;
+  }
+}
+
+/** Two slightly detuned sines per note: width without a chorus stage. */
+function addPad(buf, at, dur, freq, gain = 0.045, pump = 0, attack = 0.45) {
+  const release = Math.min(0.7, dur * 0.45);
+  const start = Math.floor(at * SR);
+  const frames = Math.min(buf.length - start, Math.floor(dur * SR));
+  for (let i = 0; i < frames; i++) {
+    const t = i / SR;
+    const duck = pump > 0 ? 0.45 + 0.55 * Math.min(1, ((at + t) % pump) / 0.1) : 1;
     const ph = TAU * freq * t;
-    const v = Math.sin(ph) * 0.5 + Math.sin(ph * 1.004) * 0.38 + Math.sin(ph * 0.5) * 0.18;
+    // The sub octave is deliberately quiet: at 0.18 it stacked 110-164 Hz under
+    // every chord and that low-mid bloom is what read as hollow and boomy.
+    const v = Math.sin(ph) * 0.55
+      + Math.sin(ph * 1.0035) * 0.38
+      + Math.sin(ph * 0.5) * 0.05;
     buf[start + i] += v * aEnv(t, dur, attack, release) * gain * duck;
   }
 }
 
-function addWhoosh(buf, at, dur, gain, from, to) {
+/**
+ * Airy sweep: white noise through a rising one-pole low-pass, with the lows
+ * subtracted so it opens up instead of just getting louder. Stable at any
+ * cutoff, unlike a state-variable filter at 48 kHz.
+ */
+function addSweep(buf, at, dur, gain, f0, f1, opts = {}) {
+  const peakAt = opts.peakAt ?? 0.8;
   const start = Math.floor(at * SR);
   const frames = Math.min(buf.length - start, Math.floor(dur * SR));
+  const rand = noise(opts.seed ?? 0x51ed270b);
+  let lp = 0;
+  let lp2 = 0;
+  for (let i = 0; i < frames; i++) {
+    const u = Math.min(1, i / SR / dur);
+    const fc = f0 * Math.pow(f1 / f0, u);
+    const k = Math.min(0.92, 1 - Math.exp((-TAU * fc) / SR));
+    const k2 = Math.min(0.92, 1 - Math.exp((-TAU * fc * 0.2) / SR));
+    const n = rand();
+    lp += (n - lp) * k;
+    lp2 += (lp - lp2) * k2;
+    const air = lp - lp2;
+    const env = u < peakAt
+      ? Math.pow(u / peakAt, 1.7)
+      : Math.pow(1 - (u - peakAt) / (1 - peakAt), 2.4);
+    buf[start + i] += air * env * gain;
+  }
+}
+
+function addImpact(buf, at, gain = 1) {
+  const dur = 0.9;
+  const start = Math.floor(at * SR);
+  const frames = Math.min(buf.length - start, Math.floor(dur * SR));
+  const rand = noise(0x9e3779b9);
   let low = 0;
-  let seed = 0x51ed270b;
   for (let i = 0; i < frames; i++) {
     const t = i / SR;
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    const n = (seed / 0xffffffff) * 2 - 1;
-    const cutoff = from + (to - from) * Math.min(1, t / dur);
-    const k = Math.min(0.99, (TAU * cutoff) / SR);
-    low += (n - low) * k;
-    const env = Math.pow(Math.sin(Math.PI * Math.min(1, t / dur)), 1.4);
-    buf[start + i] += low * env * gain;
+    const f = 44 + 112 * Math.exp(-t * 26);
+    const body = Math.sin(TAU * f * t) * Math.exp(-t * 5.2);
+    const n = rand();
+    low += (n - low) * 0.22;
+    const air = (n - low) * Math.exp(-t * 40) * 0.3;
+    buf[start + i] += sat((body + air) * 1.15) * gain * (1 - Math.exp(-t * 500));
   }
 }
 
-function addImpact(buf, at, gain = 0.8) {
-  const dur = 0.75;
+/** Schroeder reverb: three combs into two allpasses. Gives the bed a room. */
+function addReverb(src, dst, gain = 1) {
+  const combs = [1687, 1601, 2053].map((size) => ({ buf: new Float32Array(size), at: 0 }));
+  const aps = [
+    { buf: new Float32Array(347), at: 0 },
+    { buf: new Float32Array(113), at: 0 },
+  ];
+  for (let i = 0; i < src.length; i++) {
+    const x = src[i];
+    let wet = 0;
+    for (const c of combs) {
+      const read = c.buf[c.at];
+      c.buf[c.at] = x + read * 0.79;
+      c.at = (c.at + 1) % c.buf.length;
+      wet += read;
+    }
+    wet /= combs.length;
+    for (const ap of aps) {
+      const read = ap.buf[ap.at];
+      const y = -0.5 * wet + read;
+      ap.buf[ap.at] = wet + y * 0.5;
+      ap.at = (ap.at + 1) % ap.buf.length;
+      wet = y;
+    }
+    dst[i] += wet * gain;
+  }
+}
+
+// The CTA shine: a bright sweep that opens upward, a rising gliss under it, and
+// three soft bells that land on the beat. The old version was a sustained triad
+// of bare sines, which is a chord, not a light passing over something.
+function addShine(buf, at, gain = 0.3) {
+  addSweep(buf, at, 0.95, gain * 0.9, 700, 7600, { peakAt: 0.55, seed: 0x2545f491 });
+  const glissDur = 0.6;
   const start = Math.floor(at * SR);
-  const frames = Math.min(buf.length - start, Math.floor(dur * SR));
-  let seed = 0x9e3779b9;
+  const frames = Math.min(buf.length - start, Math.floor(glissDur * SR));
+  let phase = 0;
   for (let i = 0; i < frames; i++) {
     const t = i / SR;
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    const n = (seed / 0xffffffff) * 2 - 1;
-    const thump = Math.sin(TAU * (55 + 30 * Math.exp(-t * 9)) * t) * Math.exp(-t * 6);
-    buf[start + i] += (thump * 0.85 + n * Math.exp(-t * 34) * 0.5) * gain;
+    const u = t / glissDur;
+    const f = 523.25 * Math.pow(3, u);
+    phase += (TAU * f) / SR;
+    const env = (1 - Math.exp(-t * 60)) * Math.exp(-t * 3.1);
+    buf[start + i] += Math.sin(phase) * env * gain * 0.22;
   }
+  const bells = [1318.5, 1760, 2637];
+  bells.forEach((f, i) => addBell(buf, at + i * 0.11, f, gain * 0.1, { decay: 4.2, index: 1.1 }));
 }
 
-// A driving 120 BPM score: riser, drop, four-on-the-floor kick, off-beat hats,
-// eighth-note bass, sixteenth-note arp and a pumping pad.
+// ----------------------------------------------------------------- the score
+const DRY = pcmOf(d);
+const AIR = pcmOf(d);
 const BGM = pcmOf(d);
 {
   const beat = 0.5;
-  const bar = 2.0;
   const chords = [
     [220.0, 261.63, 329.63],
     [174.61, 220.0, 261.63],
     [261.63, 329.63, 392.0],
-    [196.0, 246.94, 293.66],
+    [164.81, 207.65, 246.94],
   ];
-  addWhoosh(BGM, 0.02, 1.45, 0.1, 180, 3200);
-  addTone(BGM, 0, 1.45, 55, { wave: 'saw', gain: 0.03, attack: 0.5, release: 0.1 });
-  for (let b = 0; b * bar < d; b++) {
-    const t0 = b * bar;
-    const chord = chords[b % 4];
-    for (const f of chord) addPad(BGM, t0, bar + 0.25, f / 2, 0.05, beat);
-    for (let k = 0; k < 8; k++) {
-      const t = t0 + k * (beat / 2);
-      if (t >= 1.45) addBass(BGM, t, beat * 0.42, chord[0] / 4, 0.1);
-    }
-    for (let k = 0; k < 16; k++) {
-      const t = t0 + k * (beat / 4);
-      if (t >= 1.45) addPluck(BGM, t, chord[k % 3] * (k % 8 < 4 ? 1 : 2), 0.03);
+  // A2 / F2 / C3 / E2: the audible bass octave, not the sub octave.
+  const roots = [110.0, 87.31, 130.81, 82.41];
+  const T = { drop: 1.5, cutA: 4.2, hitB: 4.5, build: 9.5, breath: 10.32, cta: 10.7 };
+
+  // Harmony is anchored to the drop, not to zero. Each bar starts on a frame the
+  // picture actually cuts on — 1.5, 3.5, 4.5, 6.5, 8.5 — so a chord change and
+  // its accent land on the edit. A grid starting at 0 put every change half a
+  // beat away from the cut, which is what made the bed feel like it was running
+  // alongside the film instead of with it.
+  //
+  // Am - F - C - F - E. The E before the build is the point: E to Am is the one
+  // cadence in the piece, and it is what makes the end card feel like an arrival
+  // rather than another loop.
+  const BARS = [
+    { at: 1.5, chord: 0 },
+    { at: 3.5, chord: 1 },
+    { at: 4.5, chord: 2 },
+    { at: 6.5, chord: 1 },
+    { at: 8.5, chord: 3 },
+  ];
+  const barAt = (t) => {
+    let hit = BARS[0];
+    for (const b of BARS) if (b.at <= t + 1e-6) hit = b;
+    return hit;
+  };
+
+  // Intro: one tonic pad under the riser, ending exactly on the drop.
+  for (const f of chords[0]) addPad(AIR, 0, 1.7, f, 0.032, 0, 1.1);
+
+  // Pads: one per bar, ducked hard by the kick so the bed breathes with the
+  // groove. A static chord over a four-on-floor kick is what sounded flat; the
+  // pump is what makes it push. The bar that meets the cut at 4.2 is stopped
+  // there, so the cut is audible as a cut.
+  for (const b of BARS) {
+    const end = Math.min(b.at + 2.0, b.at < T.cutA ? T.cutA : T.breath);
+    const dur = Math.min(end - b.at + 0.2, T.breath - b.at);
+    const attack = Math.min(0.4, (end - b.at) * 0.45);
+    for (const f of chords[b.chord]) addPad(AIR, b.at, dur, f, 0.02, beat, attack);
+  }
+
+  // Bass: eighths under the kick. The on-beat note is long and the offbeat one
+  // short and quiet — that push-pull is the drive. Quarter notes alone left the
+  // groove with nothing between the kicks.
+  for (let t = T.drop; t < T.breath - 0.02; t += beat) {
+    if (t >= T.cutA && t < T.hitB) continue;
+    const root = roots[barAt(t).chord];
+    addSub(DRY, t, 0.24, root, 0.15, 0.008, 0.22);
+    addSub(DRY, t + 0.25, 0.15, root, 0.08, 0.008, 0.1);
+  }
+  // Octave pickup on the last eighth of each bar.
+  for (const b of BARS) {
+    if (b.at + 1.75 < T.breath) addSub(DRY, b.at + 1.75, 0.2, roots[b.chord] * 1.5, 0.07);
+  }
+
+  // Stabs: the accent that makes this read as a trailer. Downbeat plus the
+  // third beat in the first groove, downbeat only in the 3D section. On every
+  // beat it stops being an accent and becomes a machine gun.
+  for (const b of BARS) {
+    const chord = chords[b.chord];
+    if (b.at < T.hitB) {
+      addStab(DRY, b.at, chord, 0.05);
+      addStab(DRY, b.at + 1.0, chord, 0.044);
+    } else {
+      addStab(DRY, b.at, chord, 0.046);
     }
   }
-  for (let t = 1.5; t < d - 0.2; t += beat) addKick(BGM, t, 0.26);
-  for (let t = 1.75; t < d - 0.2; t += beat) addHat(BGM, t, 0.04, t * 10);
-  addImpact(BGM, 1.47, 0.26);
-  addImpact(BGM, 4.5, 0.2);
-  addImpact(BGM, 10.7, 0.16);
-  for (const f of [523.25, 659.25, 783.99]) {
-    addTone(BGM, 10.7, 2.0, f, { gain: 0.03, attack: 0.1, release: 1.2 });
+
+  // Arp: one note per beat. At sixteenths this stopped being an arpeggio and
+  // became the repeating blip the old score was criticised for.
+  for (let t = T.drop + 0.25; t < T.cutA - 0.05; t += 0.5) {
+    const chord = chords[barAt(t).chord];
+    addBell(AIR, t, chord[Math.round(t / 0.5) % 3] * 2, 0.013, { decay: 7.5 });
   }
+  for (let t = T.hitB; t < T.breath; t += 0.5) {
+    const chord = chords[barAt(t).chord];
+    addBell(AIR, t, chord[Math.round(t / 0.5) % 3] * 2, 0.011, { decay: 7 });
+    // An octave above, on the offbeat: lifts the second groove out of the low
+    // mids without adding another rhythm to compete with the keyboard.
+    addBell(AIR, t + 0.25, chord[Math.round(t / 0.5) % 3] * 4, 0.006, { decay: 11, index: 0.8 });
+  }
+
+  // Kit: kick on every beat, snare on two and four, hats on sixteenths with the
+  // offbeats accented. The snare is the piece the last version was missing —
+  // without a backbeat the track reads as electronica instead of a trailer.
+  for (let t = T.drop; t < T.cutA - 0.05; t += beat) addKick(DRY, t, 0.2);
+  for (let t = T.hitB; t < T.build - 0.02; t += beat) addKick(DRY, t, 0.17);
+  for (let t = T.build; t < T.breath - 0.02; t += beat) {
+    addKick(DRY, t, 0.16 + 0.15 * ((t - T.build) / (T.breath - T.build)));
+  }
+  for (let t = T.drop + 0.5; t < T.cutA - 0.05; t += 1.0) addSnare(DRY, t, 0.1);
+  for (let t = T.hitB + 0.5; t < T.build; t += 1.0) addSnare(DRY, t, 0.082);
+  for (let t = T.drop + 0.5; t < T.cutA; t += 0.5) addSnap(DRY, t, 0.06, Math.round(t * 53));
+  for (let t = T.hitB + 0.5; t < T.build; t += 0.5) addSnap(DRY, t, 0.055, Math.round(t * 53));
+  for (let t = T.drop + 0.25; t < T.cutA; t += 0.25) {
+    addHat(DRY, t, Math.round(t / 0.25) % 2 ? 0.03 : 0.022, Math.round(t * 97), 48);
+  }
+  for (let t = T.drop + 0.25; t < T.cutA; t += 0.5) addOpenHat(DRY, t, 0.036, Math.round(t * 37));
+  for (let t = T.hitB + 0.25; t < T.build; t += 0.5) addOpenHat(DRY, t, 0.03, Math.round(t * 37));
+  for (let t = T.hitB; t < T.build; t += 0.25) {
+    addHat(DRY, t, Math.round(t / 0.25) % 2 ? 0.028 : 0.018, Math.round(t * 97), 48);
+  }
+
+  // Tension: an octave-wide sweep that starts inside groove B and climbs into
+  // the build. Without it the five seconds of 3D world sit perfectly flat and
+  // the drop at 10.7 has nothing to release.
+  addSweep(AIR, 7.4, 2.1, 0.055, 260, 3400, { peakAt: 0.97, seed: 0x7f4a7c15 });
+
+  // Build: a snare roll that doubles up, over an opening sweep, then a hard cut
+  // for the breath. This is the lift that earns the end card.
+  for (let t = T.build; t < T.breath; t += 0.25) addHat(DRY, t, 0.03, Math.round(t * 131), 55);
+  const lift = (t) => 0.3 + 0.7 * ((t - T.build) / (T.breath - T.build));
+  for (let t = T.build; t < T.breath - 0.04; t += 0.25) addSnare(DRY, t, 0.05 * lift(t));
+  for (let t = T.build + 0.125; t < T.breath - 0.04; t += 0.125) addSnare(DRY, t, 0.036 * lift(t));
+  for (let t = T.breath - 0.4; t < T.breath - 0.03; t += 0.125) addHat(DRY, t, 0.036, Math.round(t * 211), 60);
+  addStab(DRY, T.build, chords[barAt(T.build).chord], 0.05);
+  addSweep(AIR, T.build, T.breath - T.build, 0.075, 400, 9000, { peakAt: 0.92 });
+
+  // Intro riser: one airy sweep plus a low swell, ending exactly on the drop.
+  addSweep(AIR, 0.05, 1.32, 0.09, 70, 320, { peakAt: 0.86, seed: 0x1b873593 });
+  addSub(AIR, 0, 1.34, 110, 0.05, 1.0, 0.5);
+
+  // Finale: a warm add9 chord and a sub only. The sweep in FX.shine already
+  // lands the CTA; anything else here is a second hit on the same frame, which
+  // is exactly what the previous mix was doing.
+  for (const f of [220.0, 261.63, 329.63, 392.0]) addPad(AIR, T.cta, 1.7, f, 0.042, 0, 0.5);
+  for (const f of [440.0, 523.25, 659.25, 783.99]) addPad(AIR, T.cta + 0.04, 1.6, f, 0.016, 0, 0.7);
+  addSub(AIR, T.cta, 1.5, 55, 0.11, 0.25, 0);
+
+  // One room for everything, then one master stage. Peak normalisation alone
+  // guarantees headroom, so there is deliberately no compressor or saturation
+  // here: squashing the peaks is what made the old bed feel like it clipped.
+  addReverb(AIR, BGM, 0.5);
+  let hp = 0;
+  const hpK = Math.min(0.5, (TAU * 34) / SR);
   let peak = 0;
-  for (let i = 0; i < BGM.length; i++) peak = Math.max(peak, Math.abs(BGM[i]));
-  const scale = peak > 0 ? Math.min(1, 0.85 / peak) : 1;
-  const fadeFrom = Math.floor((d - 0.6) * SR);
   for (let i = 0; i < BGM.length; i++) {
-    let v = BGM[i] * scale;
+    hp += (BGM[i] - hp) * hpK;
+    const v = DRY[i] + AIR[i] + BGM[i] - hp;
+    BGM[i] = v;
+    if (Math.abs(v) > peak) peak = Math.abs(v);
+  }
+  const norm = peak > 0 ? 0.86 / peak : 1;
+  const fadeFrom = Math.floor((d - 0.7) * SR);
+  for (let i = 0; i < BGM.length; i++) {
+    let v = BGM[i] * norm;
     if (i > fadeFrom) v *= Math.max(0, (BGM.length - i) / (BGM.length - fadeFrom));
     BGM[i] = v;
   }
 }
 
-// One-shot effects authored as small PCM buffers.
+// One-shot effects, locked to picture.
 const FX = {};
 FX.beam = pcmOf(1.6);
-addWhoosh(FX.beam, 0.02, 1.5, 1.0, 200, 3000);
-FX.hit = pcmOf(0.9);
-addImpact(FX.hit, 0, 1.0);
-FX.world = pcmOf(0.9);
-addImpact(FX.world, 0, 0.8);
-addKick(FX.world, 0, 0.6);
-FX.shine = pcmOf(2.0);
-for (const f of [880, 1318.5, 1760]) addTone(FX.shine, 0.02, 1.8, f, { gain: 0.25, attack: 0.05, release: 1.2 });
+addSweep(FX.beam, 0.02, 1.45, 0.85, 200, 5200, { peakAt: 0.78 });
+addSub(FX.beam, 0.02, 1.2, 55, 0.05, 0.5, 0);
+FX.hit = pcmOf(1.0);
+addImpact(FX.hit, 0, 0.95);
+FX.world = pcmOf(1.0);
+addImpact(FX.world, 0, 0.7);
+FX.shine = pcmOf(2.2);
+addShine(FX.shine, 0.02, 0.55);
 FX.pluckA = pcmOf(0.7);
-addPluck(FX.pluckA, 0, 659.25, 0.8);
+addBell(FX.pluckA, 0, 659.25, 0.5, { decay: 6 });
 FX.pluckB = pcmOf(0.7);
-addPluck(FX.pluckB, 0, 783.99, 0.8);
+addBell(FX.pluckB, 0, 783.99, 0.5, { decay: 6 });
 FX.pluckC = pcmOf(0.7);
-addPluck(FX.pluckC, 0, 987.77, 0.8);
+addBell(FX.pluckC, 0, 987.77, 0.5, { decay: 6 });
 
 // The real keyboard recording is a project asset, not engine content.
 let keyboardPcm = null;
@@ -355,14 +638,14 @@ function ensureKeyboard() {
 }
 
 const CUES = [
-  { frame: 0, data: BGM, dur: d, gain: 0.9 },
-  { frame: Math.round(0.06 * fps), data: FX.beam, dur: 1.5, gain: 0.09 },
-  { frame: Math.round(1.47 * fps), data: FX.hit, gain: 0.22 },
-  { frame: Math.round(1.55 * fps), data: FX.pluckA, gain: 0.05 },
+  { frame: 0, data: BGM, dur: d, gain: 0.72 },
+  { frame: Math.round(0.06 * fps), data: FX.beam, dur: 1.5, gain: 0.16, pan: -0.15 },
+  { frame: Math.round(1.47 * fps), data: FX.hit, gain: 0.3 },
+  { frame: Math.round(1.55 * fps), data: FX.pluckA, gain: 0.05, pan: -0.3 },
   { frame: Math.round(1.78 * fps), data: FX.pluckB, gain: 0.05 },
-  { frame: Math.round(2.01 * fps), data: FX.pluckC, gain: 0.05 },
-  { frame: Math.round(4.55 * fps), data: FX.world, gain: 0.15 },
-  { frame: Math.round(10.7 * fps), data: FX.shine, gain: 0.05 },
+  { frame: Math.round(2.01 * fps), data: FX.pluckC, gain: 0.05, pan: 0.3 },
+  { frame: Math.round(4.55 * fps), data: FX.world, gain: 0.24 },
+  { frame: Math.round(10.7 * fps), data: FX.shine, gain: 0.34 },
 ];
 
 function playCues(frame) {
@@ -373,15 +656,16 @@ function playCues(frame) {
       rate: SR,
       dur: cue.dur ?? cue.data.length / SR,
       gain: cue.gain,
+      pan: cue.pan ?? 0,
     });
   }
   if (frame === Math.round(5.0 * fps)) {
     const keys = ensureKeyboard();
-    audio.sfx('pcm', { data: keys, rate: SR, dur: 4.15, loop: true, gain: 0.16 });
+    audio.sfx('pcm', { data: keys, rate: SR, dur: 4.15, loop: true, gain: 0.17 });
   }
 }
 
-// ---------------------------------------------------------------- 3D terrain// ---------------------------------------------------------------- 3D terrain
+// ----------------------------------------------------------------- 3D terrain
 const stage = api.three('stage', {
   rect: rect(0, 0, VW, VH),
   fov: 46,

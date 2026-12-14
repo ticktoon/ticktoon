@@ -159,12 +159,20 @@ import type { FilmApi } from 'ticktoon/film';
 1. 时间只能由 frame 推导：\`t = frame / api.fps\`。禁止 \`Date.now()\`、\`performance.now()\`、\`setTimeout\`、\`requestAnimationFrame\`。
 2. 每帧必须是纯函数：同一个 frame 必须画出同样的像素。
 3. 不能有模块级可变状态（\`let n = 0\` 会被拒绝）。常量、纯函数、句柄可以放模块级。
-4. 不能用 \`Math.random()\`。要随机用 \`api.rng('id')\`，它由 seed + frame 派生，可重放。
+4. 不能用 \`Math.random()\`。要随机用 \`api.random()\`——零参数，每次调用返回一个 0..1 的数，可重放。
 5. \`api\` / \`audio\` 只能在 \`tick\` 内部使用；模块顶层访问 \`api.t\` 会被拒绝。
 6. \`api.image('x')\`、\`api.data('x')\`、\`api.video('x', t)\` 里的名字必须先在 \`ticktoon.json\` 的 \`resources\` 声明。
 7. 不能 import npm 包。本地模块用相对路径，必须写成 TypeScript：\`'./lib/ease'\` 或 \`'./lib/ease.ts'\`，不能用 \`.js/.mjs/.mts\`。
 
 以上七条都有对应的编译期诊断，报错会直接写出应该改成什么。
+
+## 随机数
+
+\`api.random()\` 就是一个可重放的 \`Math.random\`：零参数，每次调用返回下一个 0..1 的数。同一帧内第 n 次调用永远是同一个值（每帧游标归零），所以星星位置、粒子色相、固定相位跨帧恒定，seek / 截帧 / 导出都一致。
+
+- 随手调用即可，不需要 id、不需要编号：\`api.random() * W\`、\`api.random() * 360\`。
+- 随机值由**调用顺序**决定。在中间插入一次 \`api.random()\` 会让后面的值顺移——要小心别在循环中途多加调用。
+- 随机只负责"固定的不规则值"。要让东西动起来用 \`api.t\` 的数学函数：\`0.5 + 0.5 * Math.sin(api.t * 3 + phase)\`，其中 \`phase = api.random() * Math.PI * 2\`。不要用随机模拟连续运动。
 
 ## 改尺寸和时长
 

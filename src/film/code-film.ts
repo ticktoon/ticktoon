@@ -49,13 +49,20 @@ export interface FilmApi {
   readonly cues: readonly Cue[];
   readonly seed: number;
   /**
-   * A deterministic generator for one element in this frame.
+   * A deterministic Math.random: no arguments, returns [0, 1) each call.
    *
-   * `id` names the element; the sequence is derived from `hash(seed, frame, id)`,
-   * so the same frame always yields the same numbers and two elements never share
-   * a sequence. Calling it twice with the same id restarts the sequence.
+   * Every call advances a per-frame cursor, so successive calls give different
+   * values, just like Math.random. The cursor is reset at the start of each
+   * frame and the values come from hash(seed, cursor), never from the wall clock
+   * or a global sequence. So the nth call in a frame always returns the same
+   * number — stars stay put across frames, and a frame replays identically
+   * during seek, retry and export.
+   *
+   * The nth call is the identity: call order is the only thing that decides a
+   * value. For motion over time use api.t with sin/cos; `random` is for fixed
+   * traits (positions, hues, offsets, phases).
    */
-  rng(id: string): () => number;
+  random(): number;
   /** Ready image. A cache miss starts a load and interrupts the frame; authors do not handle readiness. */
   image(name: string): CanvasImageSource;
   /** Raw bytes of a data resource; the engine never parses them. Cache misses behave like image(). */
@@ -158,6 +165,8 @@ export class CodeFilm {
   private readonly layers = new Map<string, ThreeLayer>();
   private run: FilmTick | null = null;
   private currentFrame: number | null = null;
+  /** Per-frame random cursor: reset on each tick, advanced by every random() call. */
+  private randomCursor = 0;
   private preparing: Promise<void> | null = null;
   private prepared = false;
   private disposed = false;
@@ -259,6 +268,9 @@ export class CodeFilm {
     const t = frame / film.fps;
 
     this.currentFrame = frame;
+    // Reset on every attempt, including AssetPending retries, so the nth
+    // random() call in a frame is always the same value.
+    this.randomCursor = 0;
     try {
       resetCanvas(ctx);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -357,7 +369,7 @@ export class CodeFilm {
       H: film.height,
       cues: this.cues,
       seed: film.seed,
-      rng: (id: string) => createFrameRng(film.seed, requireFrame(), id),
+      random: () => randomValue(film.seed, this.randomCursor++),
       image: (name: string) => { requireFrame(); return this.resources.image(name); },
       data: (name: string) => { requireFrame(); return this.resources.data(name); },
       video: (name: string, sourceTime: number) => {
@@ -463,29 +475,22 @@ export class CodeFilm {
 }
 
 /**
- * `hash(seed, frame, id)` → a fresh sequence.
+ * `hash(seed, cursor)` → one value in [0, 1).
  *
- * Both coordinates matter: without `frame` the value is frozen across the film,
- * and without `id` every element in a frame shares one sequence and twitches in
- * lockstep. FNV-1a over the id, then three rounds of multiply-xor mixing.
+ * Only the film seed and the call cursor feed the hash — no frame, no clock, no
+ * global sequence. The caller resets the cursor at the start of every frame, so
+ * the nth call in a frame is the same number in every frame and on every retry.
+ * Multiply-xor mixing spreads nearby cursors into independent values.
  */
-function createFrameRng(seed: number, frame: number, id: string): () => number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < id.length; i += 1) {
-    h ^= id.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  let state = (h ^ Math.imul(frame | 0, 0x9e3779b1) ^ Math.imul(seed | 0, 0x85ebca6b)) >>> 0;
+function randomValue(seed: number, cursor: number): number {
+  let state = (Math.imul(cursor | 0, 0x27d4eb2d) ^ Math.imul(seed | 0, 0x85ebca6b)) >>> 0;
   state = (state ^ (state >>> 16)) >>> 0;
   state = Math.imul(state, 0x7feb352d) >>> 0;
   state = (state ^ (state >>> 15)) >>> 0;
   state = Math.imul(state, 0x846ca68b) >>> 0;
   state = (state ^ (state >>> 16)) >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let z = state;
-    z = Math.imul(z ^ (z >>> 15), z | 1) >>> 0;
-    z = (z ^ (z + Math.imul(z ^ (z >>> 7), z | 61))) >>> 0;
-    return ((z ^ (z >>> 14)) >>> 0) / 4294967296;
-  };
+  let z = state;
+  z = Math.imul(z ^ (z >>> 15), z | 1) >>> 0;
+  z = (z ^ (z + Math.imul(z ^ (z >>> 7), z | 61))) >>> 0;
+  return ((z ^ (z >>> 14)) >>> 0) / 4294967296;
 }

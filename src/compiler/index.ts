@@ -297,7 +297,7 @@ function stripTypes(file: string, source: string): StrippedSource {
 /** The replacement for a banned call, phrased as something the author can paste. */
 function forbiddenFix(label: string): string {
   const fixes: Record<string, string> = {
-    'Math.random': "Use a seeded generator: const rand = api.rng('dots'); const x = rand() * W;",
+    'Math.random': 'Use api.random() — a deterministic Math.random: no arguments, a new value each call, replayable per frame.',
     'Date.now': 'Read time from api.t (seconds) or api.frame instead of the wall clock.',
     'performance.now': 'Read time from api.t (seconds) or api.frame instead of the wall clock.',
     fetch: "Declare the file in ticktoon.json, then read it with api.image('name') or api.data('name').",
@@ -439,10 +439,30 @@ function scanSource(file: string, source: string, options: CompileFilmOptions): 
       ));
     }
 
+    if (node.type === 'MemberExpression' && memberPath(node) === 'api.rng') {
+      diagnostics.push(at(
+        'FILM_REMOVED_API',
+        'api.rng(id) was removed in 3.0',
+        node,
+        'Use api.random() — no arguments, returns [0, 1) each call, replayable per frame. Drop the old id and the trailing ().',
+      ));
+    }
+
+    if (node.type === 'CallExpression'
+      && memberPath(node.callee as AstNode) === 'api.random'
+      && (node.arguments as AstNode[]).length > 0) {
+      diagnostics.push(at(
+        'FILM_RANDOM_ARGS',
+        'api.random() takes no arguments',
+        node,
+        'Call api.random() with no arguments. The nth call in a frame is the value; ids and indexes are not supported.',
+      ));
+    }
+
     if (functionDepth === 0 && isFrameScopedApi(node)) {
       diagnostics.push(at(
         'FILM_FRAME_API_IN_MODULE_SCOPE',
-        'frame/t/rng/image/data/video/model and audio.sfx are only available while tick(frame) is running',
+        'frame/t/random/image/data/video/model and audio.sfx are only available while tick(frame) is running',
         node,
         'Move this call inside tick(frame): module scope runs once before any frame exists, so these values have nothing to read.',
       ));
@@ -554,7 +574,7 @@ function isFrameScopedApi(node: AstNode): boolean {
     return false;
   }
   const name = memberPath(node);
-  return /^api\.(frame|t|rng|image|data|video|model)$/.test(name) || name === 'audio.sfx';
+  return /^api\.(frame|t|random|image|data|video|model)$/.test(name) || name === 'audio.sfx';
 }
 
 function literalResourceCall(node: AstNode): [string, string] | null {

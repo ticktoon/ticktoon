@@ -4,7 +4,6 @@ logs
 node_modules
 dist
 *.local
-.claude/settings.local.json
 .npmrc
 
 # Host browser shots and local state
@@ -23,3 +22,5 @@ dist
 
 # Local working notes
 notes/
+workbench/
+.claude/

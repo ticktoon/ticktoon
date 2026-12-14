@@ -2,7 +2,9 @@
 
 **English** | [简体中文](engine.zh-CN.md)
 
-This is the Ticktoon 3.0 usage guide. Protocol fields are authoritative in [`src/protocol.ts`](../src/protocol.ts); implementation and cache details are in [Internals](internals.md); version changes are in the [3.0 release notes](release-3.0.md).
+**Audience:** developers integrating Ticktoon into their own browser app, or needing the Player / export / compiler API. If you only author a film through the CLI, the generated `AGENTS.md` in your project is enough — you do not need this guide.
+
+This is the Ticktoon 3.0 usage guide. Protocol fields are authoritative in [`dist/protocol.d.ts`](../dist/protocol.d.ts); implementation and cache details are in [Internals](internals.md); version changes are in the [3.0 release notes](release-3.0.md).
 
 ## 1. Install and environment
 
@@ -96,6 +98,22 @@ Authoring projects are TypeScript-only:
 - entries and local modules use `.ts`;
 - `*.d.ts` is for declarations and is not bundled;
 - `.js/.mjs/.mts/.cjs` sources or imports are rejected with a rename fix.
+
+### Randomness
+
+`api.random()` is a **replayable `Math.random`**: no arguments, returns the next number in `[0, 1)` on each call. The cursor is reset at the start of every frame and values derive from `hash(seed, cursor)` — no clock, no global sequence. So the nth call in a frame is always the same number: star positions, hues, and fixed phases stay put across the film, and a frame paints identically on retry, prefetch, seek, and export.
+
+```js
+const x = api.random() * api.W;                       // a fixed horizontal position per star
+const y = api.random() * api.H;
+const phase = api.random() * Math.PI * 2;             // a fixed phase
+const alpha = 0.5 + 0.5 * Math.sin(api.t * 3 + phase); // motion uses api.t, not randomness
+```
+
+- A value is identified by **call order**: inserting an extra `api.random()` shifts every later value, just as with `Math.random`.
+- Randomness gives fixed irregular values; continuous motion uses `api.t` with sin/cos or interpolation.
+- `Math.random()` stays banned; the compiler fix points to `api.random()`.
+- The old `api.rng(id)` and the two-argument random were removed in 3.0; old forms report a migration diagnostic.
 
 ## 4. Player
 
@@ -292,5 +310,5 @@ stage.draw(ctx);
 
 - [3.0 release notes](release-3.0.md)
 - [Internals](internals.md)
-- [Protocol types `protocol.ts`](../src/protocol.ts)
+- [Protocol types `protocol.d.ts`](../dist/protocol.d.ts)
 - [Showcase film](../examples/src/film.ts)

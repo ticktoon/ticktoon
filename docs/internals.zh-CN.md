@@ -2,7 +2,9 @@
 
 [English](internals.md) | **简体中文**
 
-本文记录当前 3.0 实现的结构与关键约束。使用方式见[引擎使用](engine.zh-CN.md)，字段类型以 [`src/protocol.ts`](../src/protocol.ts) 为准。
+**读者：** Ticktoon 引擎的维护者和贡献者。影片作者不需要读本文——创作契约在项目生成的 `AGENTS.md` 里。
+
+本文记录当前 3.0 实现的结构与关键约束。使用方式见[引擎使用](engine.zh-CN.md)，字段类型以 [`dist/protocol.d.ts`](../dist/protocol.d.ts) 为准。
 
 ## 1. 核心边界
 
@@ -12,7 +14,7 @@ Ticktoon 的运行时只有一个影片执行单元：
 FilmContext + tick(frame) → 一帧 Canvas + 一个音频块
 ```
 
-源码可以拆成多个文件和多个 `imp` 绘制函数，但那是上层源码组织。编译后仍是一份工厂代码，引擎不认识 scene、模块依赖、文件路由或段落生命周期。
+源码可以拆成多个文件和多个 helper 函数，但那是上层源码组织。编译后仍是一份工厂代码，引擎不认识 scene、模块依赖、文件路由或段落生命周期。
 
 三个时间概念必须分清：
 
@@ -44,7 +46,7 @@ examples/                  独立示例
 
 - 顶层常量和 helper 不会每帧重建；
 - 不存在逐场景 setup / dispose；
-- `api.frame/t/rng/img/data/video` 通过当前帧号工作，工厂求值期间读取会明确报错；
+- `api.frame/t/random/img/data/video` 通过当前帧号工作，工厂求值期间读取会明确报错；
 - 每帧仍由引擎清屏、应用背景并恢复 Canvas 状态；
 - `tick` 返回 void，像素写入 `Player.canvas`，不再返回画布或产生第三层拷贝。
 
@@ -90,7 +92,7 @@ Three 由宿主注入，所有 layer 共享一个 WebGLRenderer。每个 `ThreeL
 
 已实现与具体 GLB 无关的 `AssetStream` 组状态机：每组提供 `build/dispose` 和粗略 `bytes`，内部 `AssetStream.use(id)` 触发首次构建，miss 复用 `AssetPending` 同帧重试；整帧成功后按高/低水位 LRU 驱逐非当前、非 pinned 组，允许当前工作集超限。`Player.assetStats()` 提供 bytes、peak、builds、evictions。该入口只供编译/Three 适配层内部使用，不是 agent 创作协议。
 
-一行式 `api.model(src)` 已接通：按 src 自动注册 group，内部创建独占 layer，完成取数、GLB/自定义 parser、默认取景、绘制、整组释放和重建。真实 GLB 尚未做浏览器验收；任意 `imp`、程序化 layer 和多模型组合仍不会自动分组。若多个组共享 geometry/material，则应 pin 共享模板或按依赖组统一失效，不能释放仍被其他组使用的对象。
+一行式 `api.model(src)` 已接通：按 src 自动注册 group，内部创建独占 layer，完成取数、GLB/自定义 parser、默认取景、绘制、整组释放和重建。真实 GLB 尚未做浏览器验收；任意绘制代码、程序化 layer 和多模型组合仍不会自动分组。若多个组共享 geometry/material，则应 pin 共享模板或按依赖组统一失效，不能释放仍被其他组使用的对象。
 
 ## 7. 音频与导出
 

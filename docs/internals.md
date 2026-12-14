@@ -2,7 +2,9 @@
 
 **English** | [简体中文](internals.zh-CN.md)
 
-This document describes the current 3.0 implementation. Usage is in [Engine Usage](engine.md), and [`src/protocol.ts`](../src/protocol.ts) is the authoritative type source.
+**Audience:** Ticktoon maintainers and contributors. Film authors do not need this document — the authoring contract lives in the generated `AGENTS.md` of each project.
+
+This document describes the current 3.0 implementation. Usage is in [Engine Usage](engine.md), and [`dist/protocol.d.ts`](../dist/protocol.d.ts) is the authoritative type source.
 
 ## 1. Core boundary
 
@@ -12,7 +14,7 @@ The runtime has one film execution unit:
 FilmContext + tick(frame) → one Canvas frame + one audio block
 ```
 
-Source code may be split into files and many `imp` draw functions, but that is upstream source organization. Compilation still produces one factory body. The engine knows nothing about scenes, module dependencies, file routing, or beat lifecycles.
+Source code may be split into files and many helper functions, but that is upstream source organization. Compilation still produces one factory body. The engine knows nothing about scenes, module dependencies, file routing, or beat lifecycles.
 
 Three time coordinates remain distinct:
 
@@ -44,7 +46,7 @@ examples/                  standalone example
 
 - top-level constants and helpers are not rebuilt every frame;
 - there is no per-scene setup/dispose;
-- `api.frame/t/rng/img/data/video` resolve the current frame and throw when read during factory evaluation;
+- `api.frame/t/random/img/data/video` resolve the current frame and throw when read during factory evaluation;
 - the engine still clears the canvas, applies the background, and restores Canvas state;
 - `tick` returns void and paints into `Player.canvas`.
 
@@ -88,7 +90,7 @@ Raw data bytes may be evicted after parsing; parsed GPU objects do not enter tha
 
 The GLB-independent `AssetStream` state machine is implemented: each group supplies `build/dispose` and approximate `bytes`; internal code calls `AssetStream.use(id)` during a frame, misses reuse `AssetPending` and same-frame retry, and after a successful frame the high/low-water LRU evicts non-current, non-pinned groups. Active working sets may exceed budget. `Player.assetStats()` reports bytes, peak, builds, and evictions. This hook is for the compiler/Three adapter, not the agent authoring contract.
 
-The one-line `api.model(src)` path is connected: it registers a group by src, owns an internal layer, loads bytes, parses GLB through the injected loader or a custom parser, frames the model, draws it, and supports whole-group disposal/rebuild. Real GLB files still need browser validation. Arbitrary `imp` code, procedural layers, and multi-model compositions are not automatically grouped. Shared geometry/material templates should be pinned or invalidated as a dependency group rather than disposed while another group uses them.
+The one-line `api.model(src)` path is connected: it registers a group by src, owns an internal layer, loads bytes, parses GLB through the injected loader or a custom parser, frames the model, draws it, and supports whole-group disposal/rebuild. Real GLB files still need browser validation. Arbitrary drawing code, procedural layers, and multi-model compositions are not automatically grouped. Shared geometry/material templates should be pinned or invalidated as a dependency group rather than disposed while another group uses them.
 
 ## 7. Audio and export
 

@@ -84,7 +84,7 @@ function printAccessCard(dir, film) {
     '  ctx / api / audio 是仅有的三个自由变量，类型来自 ticktoon/film',
     '',
     '  api.frame  api.t  api.fps  api.d  api.W  api.H  api.cues  api.seed',
-    '  api.rng(id)                         确定性随机，返回 () => number',
+    '  api.random()                        可重放的 Math.random，零参数，每次返回 0..1 的数',
     '  api.image(name)  api.data(name)  api.video(name, sourceTime)',
     '  api.canvas(w, h)                    离屏画布 { ctx, width, height, blit }',
     '  api.THREE  api.renderer  api.three(key, opts)  api.model(src, opts)',

@@ -87,7 +87,7 @@ export interface Film {
   duration: number;
   /** Canvas fill behind every frame. Use 'transparent' to let the host background through. */
   background?: string;
-  /** Deterministic seed for api.rng(). */
+  /** Deterministic seed for api.random(). */
   seed?: number;
   /**
    * Film factory body, evaluated once after resources load. It must declare

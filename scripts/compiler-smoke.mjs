@@ -48,6 +48,8 @@ let cursor = 0;
 export function tick(frame: number): void {
   Math.random();
   missingName();
+  api.rng('old');
+  api.random('star', 0);
   api.image('notDeclared');
 }
 `,
@@ -61,6 +63,8 @@ assert.ok(codes.has('FILM_MUTABLE_MODULE_STATE'));
 assert.ok(codes.has('FILM_FORBIDDEN_API'));
 assert.ok(codes.has('FILM_UNDEFINED_IDENTIFIER'));
 assert.ok(codes.has('FILM_RESOURCE_MISSING'));
+assert.ok(codes.has('FILM_REMOVED_API'));
+assert.ok(codes.has('FILM_RANDOM_ARGS'));
 
 // A rule an author cannot act on is half a diagnostic, so every error carries one.
 for (const diagnostic of rejected.diagnostics) {
@@ -71,6 +75,11 @@ const scope = rejected.diagnostics.find((d) => d.code === 'FILM_FRAME_API_IN_MOD
 assert.equal(scope?.line, 7, `module-scope api.t must map to the authored line, got ${scope?.line}`);
 const forbidden = rejected.diagnostics.find((d) => d.code === 'FILM_FORBIDDEN_API');
 assert.equal(forbidden?.line, 10, `Math.random must map to the authored line, got ${forbidden?.line}`);
+assert.match(forbidden?.fix ?? '', /api\.random/, 'Math.random fix must point at api.random');
+const removed = rejected.diagnostics.find((d) => d.code === 'FILM_REMOVED_API');
+assert.match(removed?.fix ?? '', /api\.random/, 'api.rng migration fix must point at api.random');
+const randomArgs = rejected.diagnostics.find((d) => d.code === 'FILM_RANDOM_ARGS');
+assert.match(randomArgs?.fix ?? '', /no arguments/, 'old two-arg random must say to drop arguments');
 const resource = rejected.diagnostics.find((d) => d.code === 'FILM_RESOURCE_MISSING');
 assert.match(resource?.fix ?? '', /ticktoon\.json/, 'resource diagnostics must say where to declare it');
 

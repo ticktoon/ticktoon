@@ -2,6 +2,8 @@
 
 **状态：** `3.0.0-beta.2`，npm `next` 标签上的预发布版本，协议版本 `3.0`。在 3.0 正式提升前，`latest` 仍是 2.x。
 
+**读者：** 评估 3.0 或从 2.x 升级的用户。这是版本变更说明，不是创作指南或 API 手册；写影片看项目里的 `AGENTS.md`，查 API 看[引擎使用](engine.zh-CN.md)。
+
 Ticktoon 3.0 是一次破坏性重写：移除 scene 和场景生命周期，运行时收敛到一条绝对时间线，作者入口变成 TypeScript 项目 + 引擎自带工作台。
 
 ## 主要变化
@@ -128,4 +130,4 @@ api.model('assets/city.glb');      // 一行式受管 GLB
 
 - [引擎使用](engine.zh-CN.md) · [English](engine.md)
 - [设计与实现](internals.zh-CN.md) · [English](internals.md)
-- [协议类型](../src/protocol.ts)
+- [协议类型](../dist/protocol.d.ts)

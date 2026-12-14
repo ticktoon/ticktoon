@@ -34,7 +34,9 @@ const film = validateFilm({
     globalThis.__setups += 1;
     const box = { v: 7 };
     function tick(frame) {
-      globalThis.__seen.push([frame, api.t, api.rng('a')(), box.v]);
+      const r1 = api.random();
+      const r2 = api.random();
+      globalThis.__seen.push([frame, api.t, r1, r2, box.v]);
       audio.sfx('tick', { frame });
     }
   `,
@@ -58,6 +60,8 @@ const again = [];
 globalThis.__seen = again;
 code.tick(10);
 assert.deepEqual(again[0], seen[1], 'the same frame must produce the same values');
+assert.equal(seen[0][2], seen[1][2], 'api.random must be stable across frames');
+assert.notEqual(seen[0][2], seen[0][3], 'each api.random() call must give a different value');
 assert.deepEqual(events.map(([name, value]) => [name, value?.frame]), [
   ['block', 0], ['tick', 0],
   ['block', 10], ['tick', 10],

@@ -2,7 +2,9 @@
 
 [English](engine.md) | **简体中文**
 
-本文是 Ticktoon 3.0 的使用说明。协议字段以 [`src/protocol.ts`](../src/protocol.ts) 为准；内部结构和缓存模型见[设计与实现](internals.zh-CN.md)；版本变化见 [3.0 更新说明](release-3.0.zh-CN.md)。
+**读者：** 想把 Ticktoon 集成进自有浏览器应用、或需要 Player / 导出 / 编译器 API 的开发者。如果你只是用 CLI 写一部影片，项目里生成的 `AGENTS.md` 就够了，不必读本文。
+
+本文是 Ticktoon 3.0 的使用说明。协议字段以 [`dist/protocol.d.ts`](../dist/protocol.d.ts) 为准；内部结构和缓存模型见[设计与实现](internals.zh-CN.md)；版本变化见 [3.0 更新说明](release-3.0.zh-CN.md)。
 
 ## 1. 安装与环境
 
@@ -96,6 +98,22 @@ function tick(frame) {
 - 入口和本地模块使用 `.ts`；
 - `*.d.ts` 只用于声明，不参与打包；
 - `.js/.mjs/.mts/.cjs` 源码或 import 会被编译器拒绝，并给出改名修复。
+
+### 随机数
+
+`api.random()` 是一个**可重放的 `Math.random`**：零参数，每次调用返回下一个 `[0, 1)` 的数。每帧开始时游标归零，值由 `hash(seed, cursor)` 派生——没有时钟、没有全局序列。因此同一帧的第 n 次调用永远是同一个数，星星位置、粒子色相、固定相位跨帧恒定，帧在重试、预取、seek 和导出重算时都一致。
+
+```js
+const x = api.random() * api.W;                    // 每颗星星一个固定的横坐标
+const y = api.random() * api.H;
+const phase = api.random() * Math.PI * 2;          // 固定相位
+const alpha = 0.5 + 0.5 * Math.sin(api.t * 3 + phase); // 动作用 api.t，不是随机
+```
+
+- 随机值由**调用顺序**决定：在中间多调用一次 `api.random()`，后面的值会顺移。这是 `Math.random` 本身的语义。
+- 随机负责"固定的不规则值"；连续运动用 `api.t` 的 sin/cos 或插值。
+- `Math.random()` 仍被禁用，编译器 fix 会指向 `api.random()`。
+- 3.0 已移除旧的 `api.rng(id)` 和两参数 random；使用旧写法会得到带迁移提示的诊断。
 
 ## 4. Player
 
@@ -292,5 +310,5 @@ stage.draw(ctx);
 
 - [3.0 更新说明](release-3.0.zh-CN.md)
 - [设计与实现](internals.zh-CN.md)
-- [协议类型 `protocol.ts`](../src/protocol.ts)
+- [协议类型 `protocol.d.ts`](../dist/protocol.d.ts)
 - [示例影片](../examples/src/film.ts)
