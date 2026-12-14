@@ -14,16 +14,23 @@ export interface Cue {
   chars: readonly CueChar[];
 }
 
-export type FilmResourceType = 'image' | 'font' | 'video' | 'data';
+/** Core resource kinds known to the engine; hosts may declare additional string types. */
+export type CoreFilmResourceType = 'image' | 'font' | 'video' | 'data';
 
 /**
- * An external asset the film reads synchronously. Video is declared here too:
- * `api.video(name)` returns the decoded frame at the current time.
- * Data resources are fetched as raw bytes; parsing is left to the film's own code.
+ * The known kinds are kept for editor hints, but the protocol does not reject
+ * extension types. Each consumer checks the kind it knows how to use.
+ */
+export type FilmResourceType = CoreFilmResourceType | (string & {});
+
+/**
+ * An external asset declaration. Images and data are read synchronously by the
+ * film, video frames are decoded by the host, and fonts become CSS families.
+ * Additional types may be consumed by host adapters rather than by the core.
  */
 export interface FilmResource {
   type: FilmResourceType;
-  /** Lookup key for api.img() / api.data() / api.video(), or FontFace family for fonts. */
+  /** Lookup key for the corresponding frame API, or the FontFace family for fonts. */
   name: string;
   src: string;
 }

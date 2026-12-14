@@ -178,6 +178,12 @@ export async function ensureBrowser(options: EnsureBrowserOptions = {}): Promise
   if (existing) {
     const info = await probeBrowser(existing.port);
     if (info) {
+      const requested = headless ? 'headless' : 'headed';
+      if (existing.mode !== requested) {
+        throw new Error(
+          `宿主浏览器当前是 ${existing.mode}，本次请求需要 ${requested}。\nfix: 先运行 npx ticktoon close，再重试`,
+        );
+      }
       return {
         ...existing,
         endpoint: `http://127.0.0.1:${existing.port}`,

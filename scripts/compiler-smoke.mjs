@@ -48,7 +48,7 @@ let cursor = 0;
 export function tick(frame: number): void {
   Math.random();
   missingName();
-  api.img('notDeclared');
+  api.image('notDeclared');
 }
 `,
 }], {
@@ -87,4 +87,35 @@ const located = locateFilmError(throwing.sourceMap, thrown);
 assert.equal(located?.file, 'film.ts');
 assert.equal(located?.line, 2);
 
-console.log('compiler smoke ok: TS erasure, both import styles, ESM scopes, bundle execution, QA diagnostics with fixes and source-mapped positions');
+// Only TypeScript is an authoring source. JS entries and JS-style local imports
+// must fail before bundling, with a fix the author can apply.
+const jsEntry = await compileFilm([{
+  path: 'film.js',
+  source: `export function tick(frame) { ctx.fillRect(0, 0, 1, 1); }\n`,
+}], { entry: 'film.js' });
+assert.equal(jsEntry.ok, false);
+assert.ok(jsEntry.diagnostics.some((d) => d.code === 'FILM_ENTRY_NOT_TS'));
+for (const diagnostic of jsEntry.diagnostics) {
+  assert.ok(diagnostic.fix && diagnostic.fix.length > 0, `${diagnostic.code} has no fix`);
+}
+
+const jsImport = await compileFilm([{
+  path: 'film.ts',
+  source: `import { draw } from './draw.js';\nexport function tick(frame: number): void { draw(); }\n`,
+}]);
+assert.equal(jsImport.ok, false);
+const importDiagnostic = jsImport.diagnostics.find((d) => d.code === 'FILM_SOURCE_EXTENSION');
+assert.ok(importDiagnostic, 'a .js import must be reported as a source-extension error');
+assert.match(importDiagnostic.fix ?? '', /\.ts/, 'the import fix must name the .ts replacement');
+
+// Declaration files describe types but never become runtime sources.
+const withDeclaration = await compileFilm([
+  {
+    path: 'film.ts',
+    source: `import type { Shape } from './types';\nexport function tick(frame: number): void { ctx.fillRect(frame, 0, 1, 1); }\n`,
+  },
+  { path: 'types.d.ts', source: `export interface Shape { x: number }\n` },
+]);
+assert.equal(withDeclaration.ok, true, withDeclaration.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'));
+
+console.log('compiler smoke ok: TS-only sources, both import styles, ESM scopes, bundle execution, QA diagnostics with fixes and source-mapped positions');

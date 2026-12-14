@@ -6,7 +6,7 @@ on:
     paths:
       - 'examples/**'
       - 'src/**'
-      - 'preview/**'
+      - 'workbench/**'
       - 'scripts/**'
       - 'package.json'
       - 'package-lock.json'

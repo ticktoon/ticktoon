@@ -15,7 +15,6 @@ const DEFAULT_FPS = 30;
 const DEFAULT_SEED = 0;
 const DEFAULT_ROLE = 'narration';
 const DEFAULT_VOLUME = 1;
-const RESOURCE_TYPES: readonly FilmResourceType[] = ['image', 'font', 'video', 'data'];
 
 /**
  * Validates runtime input, applying only documented defaults.
@@ -83,8 +82,9 @@ function validateResources(input: unknown): FilmResource[] | undefined {
   const names = new Set<string>();
   for (const resource of input) {
     const value = record(resource, 'Resource must be an object');
+    // Type is extensible: unknown declarations may belong to a host adapter.
+    // The consumer that reads the resource checks that it supports this kind.
     const type = nonEmptyString(value.type, 'resource.type') as FilmResourceType;
-    if (!RESOURCE_TYPES.includes(type)) fail(`Unknown resource type: ${type}`);
     const name = nonEmptyString(value.name, 'resource.name');
     const key = `${type}:${name}`;
     if (names.has(key)) fail(`Duplicate ${type} resource name: ${name}`);

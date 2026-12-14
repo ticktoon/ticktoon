@@ -29,8 +29,8 @@ export type {
  * Resource names declared in `ticktoon.json`, mapped to their declared type.
  *
  * `npx ticktoon init` writes a `ticktoon.resources.d.ts` beside the film that
- * augments this interface, so `api.img('logo')` is checked against the files the
- * project actually has. Add a resource to `ticktoon.json` and re-run
+ * augments this interface, so `api.image('logo')` is checked against the files
+ * the project actually has. Add a resource to `ticktoon.json` and re-run
  * `npx ticktoon` to regenerate it.
  */
 export interface ResourceMap {}
@@ -80,9 +80,9 @@ export interface FilmAudio {
  * The API a film sees. Same members as the engine's, minus host plumbing, with
  * resource lookups narrowed to the names the project declared.
  */
-export type FilmApi = Omit<EngineFilmApi, 'assets' | 'img' | 'data' | 'video'> & {
+export type FilmApi = Omit<EngineFilmApi, 'image' | 'data' | 'video'> & {
   /** Ready image; a cache miss interrupts the frame and retries it, so never null-check. */
-  img(name: ResourceName<'image'>): CanvasImageSource;
+  image(name: ResourceName<'image'>): CanvasImageSource;
   /** Raw bytes of a declared data resource. */
   data(name: ResourceName<'data'>): Uint8Array;
   /** Decoded frame at an explicit source time in seconds. */

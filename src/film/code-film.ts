@@ -57,15 +57,13 @@ export interface FilmApi {
    */
   rng(id: string): () => number;
   /** Ready image. A cache miss starts a load and interrupts the frame; authors do not handle readiness. */
-  img(name: string): CanvasImageSource;
-  /** Raw bytes of a data resource; the engine never parses them. Cache misses behave like img(). */
+  image(name: string): CanvasImageSource;
+  /** Raw bytes of a data resource; the engine never parses them. Cache misses behave like image(). */
   data(name: string): Uint8Array;
-  /** Decoded frame at an explicit source time in seconds. Misses load and retry like img/data. */
+  /** Decoded frame at an explicit source time in seconds. Misses load and retry like image/data. */
   video(name: string, sourceTime: number): CanvasImageSource;
   /** Offscreen 2D surface in film coordinates. Cached by size and reused across frames. */
   canvas(width: number, height: number): FilmCanvas;
-  /** @internal Coarse asset-group hooks for compiled upper-layer code; not an authoring API. */
-  readonly assets: { use<T = unknown>(id: string): T };
   /** One-line managed model component. The source is loaded as raw data and parsed by the host adapter. */
   model(src: string, options?: ModelOptions): void;
   /** Host-injected Three module, undefined when the host did not provide one. */
@@ -360,20 +358,13 @@ export class CodeFilm {
       cues: this.cues,
       seed: film.seed,
       rng: (id: string) => createFrameRng(film.seed, requireFrame(), id),
-      img: (name: string) => { requireFrame(); return this.resources.image(name); },
+      image: (name: string) => { requireFrame(); return this.resources.image(name); },
       data: (name: string) => { requireFrame(); return this.resources.data(name); },
       video: (name: string, sourceTime: number) => {
         requireFrame();
         return this.videoFrame(name, sourceTime);
       },
       canvas: (width: number, height: number) => this.surface(width, height),
-      assets: {
-        use: <T,>(id: string): T => {
-          requireFrame();
-          if (!this.assetStream) throw new TicktoonError(`No asset group stream is configured for "${id}"`);
-          return this.assetStream.use<T>(id);
-        },
-      },
       model: (src: string, options?: ModelOptions) => {
         const frame = requireFrame();
         if (!this.models) throw new TicktoonError('Model streaming is not configured');

@@ -75,7 +75,10 @@ export class PreviewAudioMixer {
       }
 
       if (playing && element.paused) {
-        if (!entry.playPending) {
+        // A non-looping file may end before its event does when `duration`
+        // defaults to the film end. Do not restart it on every later frame;
+        // seeking back inside the event resets `ended` by setting currentTime.
+        if (!entry.playPending && !(element.ended && !element.loop)) {
           entry.playPending = true;
           const request = ++entry.playRequest;
           void element.play().then(() => {

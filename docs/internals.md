@@ -33,8 +33,8 @@ src/
   runtime/video-frames.ts  video provider interface
   io/media/                MP4 decoding, video bitmap LRU, audio and encoders
   io/export.ts             browser MP4 export loop
-  compiler/                Node-only ESM bundling, QA and source-map lookup
-preview/                   read-only preview panel
+  compiler/                Node-only TypeScript bundling, QA and source-map lookup
+workbench/                 project workbench page and build entry
 examples/                  standalone example
 ```
 
@@ -86,7 +86,7 @@ Geometry, materials, and textures are created and held by layers. There is **no 
 
 Raw data bytes may be evicted after parsing; parsed GPU objects do not enter that LRU. If layers share one GLB template, cache it at film level by `src + parser` and retain it until film disposal rather than letting one layer dispose shared geometry/material unconditionally. Shutdown can deduplicate dispose calls by object identity before destroying the whole GL context, so runtime leases/refcounts are unnecessary.
 
-The GLB-independent `AssetStream` state machine is implemented: each group supplies `build/dispose` and approximate `bytes`; internal compiled code calls `api.assets.use(id)` during a frame, misses reuse `AssetPending` and same-frame retry, and after a successful frame the high/low-water LRU evicts non-current, non-pinned groups. Active working sets may exceed budget. `Player.assetStats()` reports bytes, peak, builds, and evictions. This hook is for the compiler/Three adapter, not the agent authoring contract.
+The GLB-independent `AssetStream` state machine is implemented: each group supplies `build/dispose` and approximate `bytes`; internal code calls `AssetStream.use(id)` during a frame, misses reuse `AssetPending` and same-frame retry, and after a successful frame the high/low-water LRU evicts non-current, non-pinned groups. Active working sets may exceed budget. `Player.assetStats()` reports bytes, peak, builds, and evictions. This hook is for the compiler/Three adapter, not the agent authoring contract.
 
 The one-line `api.model(src)` path is connected: it registers a group by src, owns an internal layer, loads bytes, parses GLB through the injected loader or a custom parser, frames the model, draws it, and supports whole-group disposal/rebuild. Real GLB files still need browser validation. Arbitrary `imp` code, procedural layers, and multi-model compositions are not automatically grouped. Shared geometry/material templates should be pinned or invalidated as a dependency group rather than disposed while another group uses them.
 

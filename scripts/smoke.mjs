@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { validateFilm } from '../dist/runtime/validate.js';
 import { CodeFilm } from '../dist/film/code-film.js';
 import { Player } from '../dist/player.js';
+import { AssetStream } from '../dist/runtime/asset-stream.js';
 
 const noop = () => {};
 function makeCtx() {
@@ -167,6 +168,33 @@ assert.throws(() => validateFilm({
   code: 'function tick(frame) {}',
 }), /resource\.start was removed/);
 
+const extendedType = validateFilm({
+  width: 100,
+  height: 50,
+  duration: 1,
+  resources: [{ type: 'host-future-kind', name: 'future', src: 'future.bin' }],
+  code: 'function tick(frame) {}',
+});
+assert.equal(extendedType.resources[0].type, 'host-future-kind', 'extension resource types are declarations, not protocol errors');
+assert.throws(() => validateFilm({
+  width: 100,
+  height: 50,
+  duration: 1,
+  resources: [{ type: '', name: 'future', src: 'future.bin' }],
+  code: 'function tick(frame) {}',
+}), /resource\.type/);
+
+const wrongKindPlayer = new Player({
+  width: 100,
+  height: 50,
+  duration: 1,
+  resources: [{ type: 'data', name: 'logo', src: 'logo.bin' }],
+  code: `function tick(frame) { api.image('logo'); }`,
+}, { canvasFactory: (w, h) => ({ width: w, height: h, getContext: () => makeCtx() }) });
+await wrongKindPlayer.ready;
+await assert.rejects(wrongKindPlayer.render(0), /Resource "logo" is not a image/, 'a consumer still checks the kind it needs');
+wrongKindPlayer.dispose();
+
 globalThis.Image = class FakeImage {
   set src(value) {
     this._src = value;
@@ -181,7 +209,7 @@ const imagePlayer = new Player({
   height: 50,
   duration: 1,
   resources: [{ type: 'image', name: 'logo', src: 'logo.png' }],
-  code: `function tick(frame) { ctx.drawImage(api.img('logo'), 0, 0); }`,
+  code: `function tick(frame) { ctx.drawImage(api.image('logo'), 0, 0); }`,
 }, { canvasFactory: (w, h) => ({ width: w, height: h, getContext: () => makeCtx() }) });
 await imagePlayer.ready;
 await imagePlayer.render(0);
@@ -191,16 +219,7 @@ delete globalThis.Image;
 
 const groupBuilds = { a: 0, b: 0, c: 0 };
 const groupDisposals = [];
-const groupPlayer = new Player({
-  width: 100,
-  height: 50,
-  duration: 1,
-  code: `function tick(frame) {
-    const id = frame === 0 ? 'a' : frame === 1 ? 'b' : frame === 2 ? 'c' : 'a';
-    api.assets.use(id);
-  }`,
-}, {
-  canvasFactory: (w, h) => ({ width: w, height: h, getContext: () => makeCtx() }),
+const groupStream = new AssetStream({
   highWaterBytes: 20,
   lowWaterBytes: 12,
   groups: ['a', 'b', 'c'].map((id) => ({
@@ -210,21 +229,31 @@ const groupPlayer = new Player({
     dispose: () => { groupDisposals.push(id); },
   })),
 });
-await groupPlayer.ready;
-await groupPlayer.render(0);
-await groupPlayer.render(1);
-assert.equal(groupPlayer.assetStats().bytes, 20);
-await groupPlayer.render(2);
-let groupStats = groupPlayer.assetStats();
+async function useGroup(id) {
+  for (;;) {
+    try {
+      groupStream.use(id);
+      return;
+    } catch (error) {
+      if (error?.name !== 'AssetPending') throw error;
+      await error.ready;
+    }
+  }
+}
+await useGroup('a'); groupStream.endFrame();
+await useGroup('b'); groupStream.endFrame();
+assert.equal(groupStream.stats().bytes, 20);
+await useGroup('c'); groupStream.endFrame();
+let groupStats = groupStream.stats();
 assert.equal(groupStats.bytes, 10);
 assert.equal(groupStats.evictions, 2);
 assert.deepEqual(groupDisposals.sort(), ['a', 'b']);
-await groupPlayer.render(3);
-groupStats = groupPlayer.assetStats();
+await useGroup('a'); groupStream.endFrame();
+groupStats = groupStream.stats();
 assert.equal(groupBuilds.a, 2);
 assert.equal(groupStats.builds, 4);
 assert.equal(groupStats.peakBytes, 30);
-groupPlayer.dispose();
+groupStream.dispose();
 
 class FakeScene {
   constructor() { this.children = []; }

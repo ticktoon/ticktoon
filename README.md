@@ -29,12 +29,14 @@ Ticktoon is suited to code-authored video and browser applications that need fra
 
 **Examples** — preview, frame-step, export MP4, and inspect the complete film code ([examples source](https://github.com/ticktoon/ticktoon/tree/main/examples)):
 
-![Ticktoon examples showing video preview, playback controls, and scene source code](https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/example_snapshot.jpg)
+![Ticktoon examples showing video preview, playback controls, and film source code](https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/example_snapshot.jpg)
 
 ## Quick start
 
 ```bash
-npx ticktoon                  # a project: film.ts, ticktoon.json, AGENTS.md
+npx ticktoon@next my-film     # 3.0 prerelease: a project folder with film.ts, ticktoon.json, timeline.json, AGENTS.md
+cd my-film
+npx ticktoon workbench        # play, seek, frame-step, live reload
 npx ticktoon shot 1.2 4.6     # frames, as PNG
 npx ticktoon render           # MP4
 ```
@@ -56,7 +58,7 @@ convention to set up. `AGENTS.md` is the contract an agent reads before writing 
 ## Key advantages
 
 - **Lightweight** — no external FFmpeg or platform-specific compositor binaries; a browser with Canvas and WebCodecs is enough.
-- **Focused** — the engine only turns time into frames. Style packages, voice-over, and production workflows live above it; the preview Studio is a viewer over the same protocol.
+- **Focused** — the engine only turns time into frames. Style packages, voice-over, and production workflows live above it; the workbench is a viewer and review surface over the same protocol.
 - **Efficient** — one call per frame, with the rendered result passed directly to the encoder: no DOM/page screenshots, process hops, or intermediate transcoding. Export time is dominated by encoding.
 
 ## How it differs
@@ -69,6 +71,7 @@ convention to set up. `AGENTS.md` is the contract an agent reads before writing 
 
 ## Documentation
 
+- **3.0 release notes:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/release-3.0.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/release-3.0.zh-CN.md)
 - **Engine usage and installation:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.zh-CN.md)
 - **Internals and resource model:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/internals.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/internals.zh-CN.md)
 - **Protocol types:** [`src/protocol.ts`](src/protocol.ts)
@@ -76,7 +79,7 @@ convention to set up. `AGENTS.md` is the contract an agent reads before writing 
 
 **Ticktoon 3.0 is currently a prerelease on the `next` tag.** The protocol version is `3.0` and is validated at load time. The engine remains a focused Canvas rendering core; style packages, voice-over, captions, and production workflows belong above it.
 
-Style packages, voice-over, captions, and the complete AI production workflow live in the sibling [ticktoon-skill](https://github.com/ticktoon/ticktoon-skill).
+The engine ships the project workbench for previewing, frame capture, and export. Style packages, voice-over, captions, and production workflows are not part of this package; any future authoring layer should stay thin and build on the `ticktoon` API and its workbench.
 
 ## License
 

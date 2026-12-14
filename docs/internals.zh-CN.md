@@ -33,8 +33,8 @@ src/
   runtime/video-frames.ts  视频 provider 接口
   io/media/                MP4 解码、视频帧 bitmap LRU、音频与编码器
   io/export.ts             浏览器 MP4 导出循环
-  compiler/                Node-only ESM 打包、QA、source map 定位
-preview/                   只读预览面板
+  compiler/                Node-only TypeScript 打包、QA、source map 定位
+workbench/                 项目工作台页面与构建入口
 examples/                  独立示例
 ```
 
@@ -86,9 +86,9 @@ Three 由宿主注入，所有 layer 共享一个 WebGLRenderer。每个 `ThreeL
 
 原始 data 字节可以在解析后由 LRU 淘汰；解析后的 GPU 对象不进入该 LRU。若多个 layer 共享同一 GLB 模板，应在影片级缓存中按 `src + parser` 复用并持有到影片结束，而不是在某个 layer dispose 时无条件释放共享 geometry/material。销毁阶段可以按对象身份去重 dispose，紧接着销毁整个 GL context，因此不需要运行时 lease/refcount。
 
-完整背景、问题与状态机说明见[粗粒度资产组流式加载](asset-streaming.zh-CN.md)。
+完整的粗粒度资产组背景和状态机说明以 `src/runtime/asset-stream.ts` 的源码注释为准。
 
-已实现与具体 GLB 无关的 `AssetStream` 组状态机：每组提供 `build/dispose` 和粗略 `bytes`，帧内 `api.assets.use(id)` 触发首次构建，miss 复用 `AssetPending` 同帧重试；整帧成功后按高/低水位 LRU 驱逐非当前、非 pinned 组，允许当前工作集超限。`Player.assetStats()` 提供 bytes、peak、builds、evictions。该入口只供编译/Three 适配层内部使用，不是 agent 创作协议。
+已实现与具体 GLB 无关的 `AssetStream` 组状态机：每组提供 `build/dispose` 和粗略 `bytes`，内部 `AssetStream.use(id)` 触发首次构建，miss 复用 `AssetPending` 同帧重试；整帧成功后按高/低水位 LRU 驱逐非当前、非 pinned 组，允许当前工作集超限。`Player.assetStats()` 提供 bytes、peak、builds、evictions。该入口只供编译/Three 适配层内部使用，不是 agent 创作协议。
 
 一行式 `api.model(src)` 已接通：按 src 自动注册 group，内部创建独占 layer，完成取数、GLB/自定义 parser、默认取景、绘制、整组释放和重建。真实 GLB 尚未做浏览器验收；任意 `imp`、程序化 layer 和多模型组合仍不会自动分组。若多个组共享 geometry/material，则应 pin 共享模板或按依赖组统一失效，不能释放仍被其他组使用的对象。
 

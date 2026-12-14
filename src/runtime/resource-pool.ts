@@ -1,5 +1,5 @@
 import type { FilmResource } from '../protocol.js';
-import { asTicktoonError } from './errors.js';
+import { asTicktoonError, TicktoonError } from './errors.js';
 
 export type ImageLoader = (resource: FilmResource) => Promise<CanvasImageSource>;
 export type FontLoader = (resource: FilmResource) => Promise<FontFace>;
@@ -59,6 +59,10 @@ async function defaultDataLoader(resource: FilmResource): Promise<Uint8Array> {
 
 type Value = CanvasImageSource | FontFace | Uint8Array;
 type ResourceKind = 'image' | 'font' | 'data';
+
+function isResourceKind(type: FilmResource['type']): type is ResourceKind {
+  return type === 'image' || type === 'font' || type === 'data';
+}
 
 interface Entry {
   kind: ResourceKind;
@@ -129,12 +133,19 @@ export class ResourcePool {
   acquire(resource: FilmResource): Promise<void> {
     if (this.disposed) return Promise.reject(new Error('Resource pool is disposed'));
     if (resource.type === 'video') return Promise.resolve();
-    const key = entryKey(resource.type, resource.src);
+    const kind = resource.type;
+    if (!isResourceKind(kind)) {
+      return Promise.reject(new TicktoonError(
+        `Resource "${resource.name}" has unsupported type "${kind}"; the pool loads image, font and data only`,
+        { resourceId: resource.name },
+      ));
+    }
+    const key = entryKey(kind, resource.src);
     const existing = this.entries.get(key);
     if (existing) return existing.promise ?? Promise.resolve();
 
     const entry: Entry = {
-      kind: resource.type,
+      kind,
       src: resource.src,
       value: null,
       bytes: 0,
@@ -282,7 +293,7 @@ export class ResourcePool {
     if (type === 'image') return 'Image';
     if (type === 'data') return 'Data';
     if (type === 'font') return 'Font';
-    return 'Video';
+    return 'Resource';
   }
 }
 

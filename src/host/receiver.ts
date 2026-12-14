@@ -21,8 +21,8 @@ import path from 'node:path';
 export interface HostServerOptions {
   /** Directory holding `code-page.html` and its bundle, usually the package's `dist`. */
   staticRoot?: string;
-  /** Project root that `/asset/*` resolves against. */
-  projectRoot?: string;
+  /** Project assets directory served at `/assets/*`. */
+  assetRoot?: string;
   /** Produces the film the page should render; called on each `/film` request. */
   getFilm?: (baseUrl: string) => Promise<{ film?: unknown; error?: string }>;
 }
@@ -84,8 +84,18 @@ function within(root: string, relative: string): string | null {
   return target;
 }
 
+function isLoopbackHost(value: string | undefined): boolean {
+  if (!value) return false;
+  try {
+    const hostname = new URL(`http://${value}`).hostname;
+    return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]' || hostname === '::1';
+  } catch {
+    return false;
+  }
+}
+
 export async function startFrameReceiver(options: HostServerOptions = {}): Promise<HostReceiver> {
-  const { staticRoot, projectRoot, getFilm } = options;
+  const { staticRoot, assetRoot, getFilm } = options;
   const pendingFrames = new Map<string, PendingEntry>();
   const pendingFiles = new Map<string, FileEntry>();
   let baseUrl = '';
@@ -122,7 +132,24 @@ export async function startFrameReceiver(options: HostServerOptions = {}): Promi
   }
 
   const server: Server = createServer((request, response) => {
-    response.setHeader('access-control-allow-origin', '*');
+    // The server binds to loopback, so a non-loopback Host means DNS rebinding
+    // or a proxy is trying to reach project files through this port.
+    if (!isLoopbackHost(request.headers.host)) {
+      send(response, 403, 'forbidden host');
+      return;
+    }
+
+    // A receiver that serves project assets is only used by its own page. A
+    // bare receiver (hand-written page mode) keeps CORS open for the page
+    // contract; it serves no project files.
+    const strictOrigin = Boolean(assetRoot);
+    const allowedOrigin = strictOrigin ? baseUrl : '*';
+    const origin = request.headers.origin;
+    if (strictOrigin && origin && origin !== baseUrl) {
+      send(response, 403, 'forbidden origin');
+      return;
+    }
+    response.setHeader('access-control-allow-origin', allowedOrigin);
     response.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
     response.setHeader('access-control-allow-headers', 'content-type');
     response.setHeader('cache-control', 'no-store');
@@ -155,13 +182,13 @@ export async function startFrameReceiver(options: HostServerOptions = {}): Promi
             return;
           }
 
-          if (url.pathname.startsWith('/asset/')) {
-            if (!projectRoot) {
+          if (url.pathname.startsWith('/assets/')) {
+            if (!assetRoot) {
               send(response, 404, 'this session serves no assets');
               return;
             }
-            const relative = decodeURIComponent(url.pathname.slice('/asset/'.length));
-            const file = within(projectRoot, relative);
+            const relative = decodeURIComponent(url.pathname.slice('/assets/'.length));
+            const file = within(assetRoot, relative);
             if (!file) {
               send(response, 403, 'forbidden');
               return;
@@ -248,16 +275,15 @@ export async function startFrameReceiver(options: HostServerOptions = {}): Promi
     server.once('error', reject);
     server.listen(0, '127.0.0.1', () => {
       server.removeListener('error', reject);
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        reject(new Error('无法为回传分配本地端口'));
+        return;
+      }
+      baseUrl = `http://127.0.0.1:${address.port}`;
       resolve();
     });
   });
-
-  const address = server.address();
-  if (!address || typeof address === 'string') {
-    server.close();
-    throw new Error('无法为回传分配本地端口');
-  }
-  baseUrl = `http://127.0.0.1:${address.port}`;
 
   function arm<T>(map: Map<string, PendingEntry>, name: string, timeout: number, make: (entry: PendingEntry) => PendingEntry): Promise<T> {
     const existing = map.get(name);

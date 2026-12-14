@@ -11,14 +11,14 @@ import path from 'node:path';
 import { ensureBrowser, type BrowserInfo } from './browser.js';
 import { CdpConnection, listTargets } from './cdp.js';
 import { buildFilmPayload, packageDistDir } from './project.js';
-import { readPreviewState } from './preview.js';
+import { readWorkbenchState } from './workbench.js';
 import { startFrameReceiver, type HostReceiver } from './receiver.js';
 
 export interface SessionOptions {
   /** Project directory. When set, the host serves and compiles the film itself. */
   project?: string;
-  /** Reuse a live `ticktoon preview` page for the same project. Defaults to true. */
-  reusePreview?: boolean;
+  /** Reuse a live `ticktoon workbench` page for the same project. Defaults to true. */
+  reuseWorkbench?: boolean;
   /** Page that hosts the player. Ignored when `project` is set. */
   url?: string;
   headless?: boolean;
@@ -28,7 +28,12 @@ export interface SessionOptions {
   settleTimeout?: number;
   /** How long to wait for the player canvas to exist. */
   readyTimeout?: number;
-  /** Where frames land. Defaults to `<cwd>/.ticktoon/shots`. */
+  /**
+   * Return a session even when the initial compile fails. The workbench uses
+   * this so it can stay alive, show diagnostics, and retry after a fix.
+   */
+  tolerateStartupError?: boolean;
+  /** Where frames land. Defaults to `<project>/.ticktoon/shots`, or `<cwd>/.ticktoon/shots` without a project. */
   outDir?: string;
 }
 
@@ -74,7 +79,7 @@ export interface ExportResult {
 }
 
 export interface ExportVideoOptions {
-  /** Destination file. Defaults to `<cwd>/.ticktoon/exports/film-<timestamp>.mp4`. */
+  /** Destination file. Defaults to `<project>/.ticktoon/exports/film-<timestamp>.mp4`, or `<cwd>` without a project. */
   path?: string;
   onProgress?: (progress: number, phase: ExportPhase) => void;
   pollInterval?: number;
@@ -85,6 +90,8 @@ const DEFAULT_URL = 'http://127.0.0.1:5180/';
 
 /** Seeks to `time`, then posts the canvas as PNG to the receiver. */
 const CAPTURE_SCRIPT = `(async (p) => {
+  const lockToken = typeof window.__ticktoonLock === 'function' ? await window.__ticktoonLock() : null;
+  try {
   const started = performance.now();
   const adapter = window.__ticktoonCapture;
   const canvas = adapter && adapter.canvas ? adapter.canvas : document.querySelector('#mount canvas');
@@ -122,10 +129,15 @@ const CAPTURE_SCRIPT = `(async (p) => {
   });
   if (!response.ok) throw new Error('帧回传失败：HTTP ' + response.status);
   return { width: canvas.width, height: canvas.height, bytes: blob.size, pageMs: Math.round(performance.now() - started) };
+  } finally {
+    if (lockToken !== null) window.__ticktoonUnlock(lockToken);
+  }
 })`;
 
 /** Seeks each time, composes a contact sheet in the page, posts one JPEG. */
 const SHEET_SCRIPT = `(async (p) => {
+  const lockToken = typeof window.__ticktoonLock === 'function' ? await window.__ticktoonLock() : null;
+  try {
   const started = performance.now();
   const adapter = window.__ticktoonCapture;
   const source = adapter && adapter.canvas ? adapter.canvas : document.querySelector('#mount canvas');
@@ -190,6 +202,9 @@ const SHEET_SCRIPT = `(async (p) => {
   });
   if (!response.ok) throw new Error('联系表回传失败：HTTP ' + response.status);
   return { width: sheet.width, height: sheet.height, bytes: blob.size, pageMs: Math.round(performance.now() - started) };
+  } finally {
+    if (lockToken !== null) window.__ticktoonUnlock(lockToken);
+  }
 })`;
 
 /** Starts an export in the page, polls its progress, and streams the MP4 to disk. */
@@ -231,8 +246,8 @@ const EXPORT_SCRIPT = `(p) => {
   return state;
 }`;
 
-function defaultOutDir(): string {
-  return path.resolve(process.cwd(), '.ticktoon', 'shots');
+function defaultOutDir(root: string): string {
+  return path.resolve(root, '.ticktoon', 'shots');
 }
 
 function exportName(): string {
@@ -278,7 +293,9 @@ export class HostSession {
   private readonly settleDelay: number;
   private readonly settleTimeout: number;
   private readonly outDir: string;
+  private readonly projectDir: string;
   private readonly project: boolean;
+  private readonly startupError: string | null;
   private closed = false;
 
   private constructor(
@@ -288,6 +305,7 @@ export class HostSession {
     receiver: HostReceiver,
     options: SessionOptions,
     film: FilmInfo | null,
+    startupError: string | null,
   ) {
     this.browser = browser;
     this.url = url;
@@ -296,8 +314,10 @@ export class HostSession {
     this.receiver = receiver;
     this.settleDelay = options.settleDelay ?? 60;
     this.settleTimeout = options.settleTimeout ?? 60000;
-    this.outDir = options.outDir ?? defaultOutDir();
+    this.projectDir = options.project ? path.resolve(options.project) : process.cwd();
+    this.outDir = options.outDir ?? defaultOutDir(this.projectDir);
     this.project = options.project !== undefined;
+    this.startupError = startupError;
   }
 
   static async open(options: SessionOptions = {}): Promise<HostSession> {
@@ -308,10 +328,10 @@ export class HostSession {
     let sharedPage = false;
 
     if (project) {
-      // A running `preview` already owns a page for this project: reuse it
+      // A running `workbench` already owns a page for this project: reuse it
       // instead of navigating the window to a second server that dies when this
       // short-lived command exits.
-      const shared = options.reusePreview === false ? null : await readPreviewState(project);
+      const shared = options.reuseWorkbench === false ? null : await readWorkbenchState(project);
       if (shared) {
         url = shared.url;
         sharedPage = true;
@@ -320,7 +340,7 @@ export class HostSession {
         // assets, so a project needs neither a bundler nor a dev server.
         receiver = await startFrameReceiver({
           staticRoot: packageDistDir(import.meta.url),
-          projectRoot: project,
+          assetRoot: path.join(project, 'assets'),
           getFilm: (base) => buildFilmPayload(project, base),
         });
         url = `${receiver.url}/code-page.html`;
@@ -348,23 +368,36 @@ export class HostSession {
       if (!match.url.startsWith(prefix)) await connection.navigate(url, readyTimeout);
 
       let film: FilmInfo | null = null;
+      let startupError: string | null = null;
       if (project) {
-        // A reused preview page holds the film it was loaded with. Reload before
-        // measuring anything, so a capture never returns frames from the version
-        // that was on disk when `preview` started.
-        if (sharedPage) await connection.reload(readyTimeout);
-        // The page reports its own failure, so a compile error arrives as a
-        // readable message instead of a timeout.
-        await connection.waitFor(PAGE_READY, readyTimeout);
-        const ready = await connection.evaluate<{ ok: boolean; error?: string } & FilmInfo>('window.__ticktoonReady');
-        if (!ready?.ok) throw new Error(ready?.error ?? '页面没有就绪');
-        film = { width: ready.width ?? 0, height: ready.height ?? 0, fps: ready.fps ?? 0, duration: ready.duration ?? 0 };
+        if (sharedPage) {
+          // The page already owns the workbench Player. Recompile in place so a
+          // broken file fails this command without wiping the last good frame,
+          // diagnostics or playback position.
+          const updated = await connection.evaluate<({ ok: boolean; error?: string } & FilmInfo) | null>(
+            'typeof window.__ticktoonUpdate === "function" ? window.__ticktoonUpdate() : null',
+          );
+          if (!updated) throw new Error('工作台页面没有 __ticktoonUpdate，无法在不破坏旧帧的情况下更新');
+          if (!updated.ok) throw new Error(updated.error ?? 'film 更新失败');
+          film = { width: updated.width ?? 0, height: updated.height ?? 0, fps: updated.fps ?? 0, duration: updated.duration ?? 0 };
+        } else {
+          // The page reports its own failure, so a compile error arrives as a
+          // readable message instead of a timeout.
+          await connection.waitFor(PAGE_READY, readyTimeout);
+          const ready = await connection.evaluate<{ ok: boolean; error?: string } & FilmInfo>('window.__ticktoonReady');
+          if (!ready?.ok) {
+            startupError = ready?.error ?? '页面没有就绪';
+            if (!options.tolerateStartupError) throw new Error(startupError);
+          } else {
+            film = { width: ready.width ?? 0, height: ready.height ?? 0, fps: ready.fps ?? 0, duration: ready.duration ?? 0 };
+          }
+        }
       } else {
         await connection.waitFor(CANVAS_READY, readyTimeout);
       }
 
       receiver ??= await startFrameReceiver();
-      return new HostSession(browser, url, connection, receiver, options, film);
+      return new HostSession(browser, url, connection, receiver, options, film, startupError);
     } catch (error) {
       connection?.close();
       receiver?.close();
@@ -374,6 +407,32 @@ export class HostSession {
 
   /** Geometry reported by the page; null for a hand-written page. */
   get film(): FilmInfo | null {
+    return this.filmInfo;
+  }
+
+  /** Initial compile error, when the workbench was opened with tolerance. */
+  get initialError(): string | null {
+    return this.startupError;
+  }
+
+  /**
+   * Recompiles in the page and swaps the new player in only when it is ready.
+   * Unlike `reload()`, a failure keeps the last good frame and playback
+   * position on screen; the page owns the diagnostics.
+   */
+  async updateFilm(): Promise<FilmInfo | null> {
+    this.assertOpen();
+    if (!this.project) return this.filmInfo;
+    const result = await this.connection.evaluate<({ ok: boolean; error?: string } & FilmInfo) | null>(
+      'typeof window.__ticktoonUpdate === "function" ? window.__ticktoonUpdate() : null',
+    );
+    if (!result) {
+      // A page from an older build has no in-place update hook.
+      await this.reload();
+      return this.filmInfo;
+    }
+    if (!result.ok) throw new Error(result.error ?? 'film 更新失败');
+    this.filmInfo = { width: result.width ?? 0, height: result.height ?? 0, fps: result.fps ?? 0, duration: result.duration ?? 0 };
     return this.filmInfo;
   }
 
@@ -443,7 +502,7 @@ export class HostSession {
    */
   async exportVideo(options: ExportVideoOptions = {}): Promise<ExportResult> {
     this.assertOpen();
-    const destination = options.path ?? path.resolve(process.cwd(), '.ticktoon', 'exports', exportName());
+    const destination = options.path ?? path.resolve(this.projectDir, '.ticktoon', 'exports', exportName());
     await mkdir(path.dirname(destination), { recursive: true });
     const name = path.basename(destination);
     const received = this.receiver.expectFile(name, destination);
