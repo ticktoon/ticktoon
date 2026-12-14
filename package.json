@@ -54,7 +54,7 @@
     "workbench"
   ],
   "bin": {
-    "ticktoon": "./bin/ticktoon.mjs"
+    "ticktoon": "bin/ticktoon.mjs"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org/"
