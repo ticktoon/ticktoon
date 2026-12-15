@@ -11,9 +11,8 @@ Ticktoon 3.0 is a breaking rewrite. It removes scenes and the scene lifecycle, c
 ### Project mode: one folder, one film
 
 ```bash
-npx ticktoon my-film
-cd my-film
-npx ticktoon workbench
+npx ticktoon@next init my-film
+npx ticktoon@next workbench ./my-film
 ```
 
 A project is a folder:
@@ -30,7 +29,7 @@ my-film/
 
 There is no bundler, dev server, hand-written page, or page contract. The CLI serves the compiled film and project assets through its own loopback host.
 
-New projects need their own folder. `--here` is required to initialize the current directory explicitly; a non-empty directory that is not a Ticktoon project is rejected.
+`init [dir]` defaults to the current directory; a non-empty directory that is not a Ticktoon project is rejected. `workbench [dir]` accepts an optional project path, and the other project commands accept `--project <dir>`.
 
 ### Workbench
 
@@ -40,12 +39,12 @@ New projects need their own folder. `--here` is required to initialize the curre
 - audio and cue timeline markers, with click-to-seek;
 - save the current frame and export MP4 from the page;
 - freehand frame annotations with a note, written to `.ticktoon/annotations.json` for the agent;
-- live updates after edits;
+- explicit `reload` after edits; no project file watcher;
 - file audio and procedural PCM playback;
 - compile failures keep the last good frame, playback position, and full diagnostics on screen;
 - `shot`, `sheet`, and `render` reuse the same page instead of launching separate preview/export pages.
 
-The workbench runs in the foreground and reuses a singleton host browser. There is no background daemon and no multi-project workbench isolation yet.
+The workbench reuses a singleton host browser and allows one active project at a time. It runs in the foreground by default; `--detach` starts it in the background. Opening another project stops the previous editor service.
 
 ### TypeScript authoring
 
@@ -56,7 +55,7 @@ Author sources are TypeScript only:
 - `.js`, `.mjs`, `.mts`, and `.cjs` sources or imports are rejected with a migration fix;
 - the runtime still receives one JavaScript `code` string, so TypeScript costs nothing at frame time.
 
-`tsc --noEmit` checks the generated `ticktoon/film` types and declared resources before a render.
+New projects' `npm run check` runs `tsc --noEmit` and `ticktoon compile`; the latter runs the multi-file bundler and project diagnostics without launching Chrome. `ticktoon compile --out <file>` can optionally emit the combined JS and source map for debugging.
 
 ### Assets
 
@@ -123,7 +122,7 @@ api.model('assets/city.glb');      // managed GLB component
 ## Known limitations
 
 - Code-synthesized PCM triggered inside `tick()` is ordered correctly during playback, but arbitrary seek may miss earlier triggers. File audio from `timeline.json` is seek-safe.
-- The workbench is foreground-only; background daemonization and multi-project isolation are not implemented.
+- Only one active workbench project is supported; concurrent multi-project editing is intentionally not isolated.
 - Page export prefers the File System Access API and streams to disk; when unavailable it falls back to an in-memory Blob. Long exports still need chunked writing.
 - SRT/VTT subtitle parsing is not part of the engine; upstream tools should convert to `timeline.cues`.
 - Advanced 3D interop (managed render targets, depth interleaving, layered debugging) is not implemented.

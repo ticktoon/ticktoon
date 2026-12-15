@@ -11,9 +11,8 @@ Ticktoon 3.0 是一次破坏性重写：移除 scene 和场景生命周期，运
 ### 项目模式：一个文件夹就是一部影片
 
 ```bash
-npx ticktoon my-film
-cd my-film
-npx ticktoon workbench
+npx ticktoon@next init my-film
+npx ticktoon@next workbench ./my-film
 ```
 
 项目结构：
@@ -30,7 +29,7 @@ my-film/
 
 不需要 bundler、dev server、手写页面或页面约定。CLI 自带 loopback 宿主，提供编译后的 film 和项目资源。
 
-新项目必须建独立文件夹；在当前目录初始化必须显式 `--here`。非空且不是 Ticktoon 项目的目录会被拒绝。
+`init [dir]` 默认初始化当前目录；非空且不是 Ticktoon 项目的目录会被拒绝。`workbench [dir]` 接受可选项目路径，其他项目命令可用 `--project <dir>`。
 
 ### 工作台
 
@@ -40,12 +39,12 @@ my-film/
 - 音频与字幕时间轴标记，点击轨道直接 seek；
 - 页面内保存当前帧、导出 MP4；
 - 画笔圈注、描述和截图，写入 `.ticktoon/annotations.json`，供 Agent 读取；
-- 改源码后原地更新；
+- 改完代码后显式 `reload`，不监听项目文件；
 - 文件音频和程序化 PCM 试听；
 - 编译失败保留上一帧、播放位置和完整诊断；
 - `shot`、`sheet`、`render` 复用同一个页面，不再有独立 preview/export 页面。
 
-当前工作台是前台进程，复用单例宿主浏览器；还没有后台常驻和多项目隔离。
+工作台复用单例宿主浏览器，同一时刻只允许一个 active 项目。默认前台运行，`--detach` 可后台启动；打开另一个项目会停止旧编辑器服务。
 
 ### 只写 TypeScript
 
@@ -56,7 +55,7 @@ my-film/
 - `.js`、`.mjs`、`.mts`、`.cjs` 源码或 import 会被拒绝，并给出改名修复；
 - 运行时仍只接收一个 JavaScript `code` 字符串，TypeScript 在帧执行时零成本。
 
-`tsc --noEmit` 会在渲染前检查 `ticktoon/film` 类型和已声明资源。
+新项目的 `npm run check` 依次运行 `tsc --noEmit` 和 `ticktoon compile`；后者不启动浏览器，执行多文件合成和项目诊断。需要调试时，`ticktoon compile --out <file>` 也可以输出合成 JS 和 source map。
 
 ### 资源
 
@@ -123,7 +122,7 @@ api.model('assets/city.glb');      // 一行式受管 GLB
 ## 已知限制
 
 - `tick()` 内触发的程序化 PCM 顺序播放正确，但任意 seek 可能漏掉更早的触发；`timeline.json` 的文件音频支持 seek。
-- 工作台当前只支持前台运行；后台常驻和多项目隔离尚未实现。
+- 同一时刻只支持一个 active 工作台项目；不提供多项目并发编辑隔离。
 - 页面内导出优先使用 File System Access API 流式写盘；不支持时回退为页面内存中的 Blob。长片导出仍需要分块写盘。
 - SRT/VTT 字幕解析不在引擎内，应由上游工具转换成 `timeline.cues`。
 - 高级 3D 能力（受管 render target、深度交错、分层调试）尚未实现。

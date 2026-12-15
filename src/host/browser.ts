@@ -10,7 +10,7 @@
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { CdpConnection } from './cdp.js';
@@ -20,6 +20,9 @@ export interface BrowserState {
   profileDir: string;
   mode: 'headed' | 'headless';
   startedAt: string;
+  /** The one project workbench currently allowed to own the shared page. */
+  activeDir?: string;
+  activePid?: number;
 }
 
 export interface BrowserInfo extends BrowserState {
@@ -96,6 +99,8 @@ export async function readBrowserState(): Promise<BrowserState | null> {
       profileDir: parsed.profileDir ?? PROFILE_DIR(),
       mode: parsed.mode === 'headless' ? 'headless' : 'headed',
       startedAt: parsed.startedAt ?? '',
+      ...(typeof parsed.activeDir === 'string' ? { activeDir: parsed.activeDir } : {}),
+      ...(typeof parsed.activePid === 'number' ? { activePid: parsed.activePid } : {}),
     };
   } catch {
     return null;
@@ -104,11 +109,87 @@ export async function readBrowserState(): Promise<BrowserState | null> {
 
 async function writeBrowserState(state: BrowserState): Promise<void> {
   await mkdir(HOME_DIR(), { recursive: true });
-  await writeFile(STATE_FILE(), `${JSON.stringify(state, null, 2)}\n`, 'utf8');
+  const temp = `${STATE_FILE()}.${process.pid}.tmp`;
+  await writeFile(temp, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
+  await rename(temp, STATE_FILE());
+}
+
+function hasErrorCode(error: unknown, code: string): boolean {
+  return Boolean(error && typeof error === 'object' && 'code' in error && error.code === code);
+}
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return hasErrorCode(error, 'EPERM');
+  }
+}
+
+/**
+ * Serializes cold starts across CLI processes. Chrome's profile lock usually
+ * merges a second launch, but relying on that lets both processes delete
+ * DevToolsActivePort and race on the state file.
+ */
+async function acquireLaunchLock(timeout: number): Promise<() => Promise<void>> {
+  const lockPath = path.join(HOME_DIR(), 'browser.lock');
+  const deadline = Date.now() + Math.max(timeout, 30000) + 30000;
+  for (;;) {
+    try {
+      const handle = await open(lockPath, 'wx');
+      await handle.writeFile(JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }), 'utf8');
+      await handle.close();
+      return async () => {
+        await rm(lockPath, { force: true });
+      };
+    } catch (error) {
+      if (!hasErrorCode(error, 'EEXIST')) throw error;
+    }
+
+    try {
+      const raw = JSON.parse(await readFile(lockPath, 'utf8')) as { pid?: number };
+      if (Number.isInteger(raw.pid) && !processAlive(raw.pid as number)) await rm(lockPath, { force: true });
+      else {
+        const info = await stat(lockPath);
+        if (Date.now() - info.mtimeMs > 120000) await rm(lockPath, { force: true });
+      }
+    } catch (error) {
+      if (hasErrorCode(error, 'ENOENT')) continue;
+      // A partially written lock from a crashed writer is treated as stale.
+      if (error instanceof SyntaxError) await rm(lockPath, { force: true });
+    }
+
+    if (Date.now() > deadline) throw new Error('等待另一个 Ticktoon 进程启动 Chrome 超时');
+    await sleep(120);
+  }
 }
 
 async function clearBrowserState(): Promise<void> {
   await rm(STATE_FILE(), { force: true });
+}
+
+/** Records the single workbench that owns the shared browser page. */
+export async function setActiveWorkbench(active: { dir: string; pid: number } | null): Promise<void> {
+  const current = await readBrowserState();
+  if (!current) return;
+  if (active) {
+    await writeBrowserState({ ...current, activeDir: active.dir, activePid: active.pid });
+    return;
+  }
+  const next = { ...current };
+  delete next.activeDir;
+  delete next.activePid;
+  await writeBrowserState(next);
+}
+
+/** Clears only the matching active session, so an old process cannot erase a newer one. */
+export async function clearActiveWorkbench(pid?: number, dir?: string): Promise<void> {
+  const current = await readBrowserState();
+  if (!current) return;
+  if (pid !== undefined && current.activePid !== pid) return;
+  if (dir !== undefined && path.resolve(current.activeDir ?? '') !== path.resolve(dir)) return;
+  await setActiveWorkbench(null);
 }
 
 /** Probes the DevTools endpoint; returns null when nothing is listening. */
@@ -172,57 +253,73 @@ async function waitForPort(profileDir: string, timeout: number): Promise<number>
   }
 }
 
+async function reuseBrowser(headless: boolean, enforceMode: boolean): Promise<BrowserInfo | null> {
+  const existing = await readBrowserState();
+  if (!existing) return null;
+  const info = await probeBrowser(existing.port);
+  if (!info) {
+    await clearBrowserState();
+    return null;
+  }
+  const requested = headless ? 'headless' : 'headed';
+  if (enforceMode && existing.mode !== requested) {
+    throw new Error(
+      `宿主浏览器当前是 ${existing.mode}，本次请求需要 ${requested}。\nfix: 先运行 npx ticktoon close，再重试`,
+    );
+  }
+  return {
+    ...existing,
+    endpoint: `http://127.0.0.1:${existing.port}`,
+    reused: true,
+    version: info.Browser ?? '',
+  };
+}
+
 /** Returns the running host browser, spawning it only when nothing answers. */
 export async function ensureBrowser(options: EnsureBrowserOptions = {}): Promise<BrowserInfo> {
   const headless = options.headless ?? false;
+  const enforceMode = options.headless !== undefined;
   const startupTimeout = options.startupTimeout ?? 30000;
 
-  const existing = await readBrowserState();
-  if (existing) {
-    const info = await probeBrowser(existing.port);
-    if (info) {
-      const requested = headless ? 'headless' : 'headed';
-      if (existing.mode !== requested) {
-        throw new Error(
-          `宿主浏览器当前是 ${existing.mode}，本次请求需要 ${requested}。\nfix: 先运行 npx ticktoon close，再重试`,
-        );
-      }
-      return {
-        ...existing,
-        endpoint: `http://127.0.0.1:${existing.port}`,
-        reused: true,
-        version: info.Browser ?? '',
-      };
-    }
-    await clearBrowserState();
+  const reused = await reuseBrowser(headless, enforceMode);
+  if (reused) return reused;
+
+  await mkdir(HOME_DIR(), { recursive: true });
+  const releaseLock = await acquireLaunchLock(startupTimeout);
+  try {
+    // Another process may have finished launching while we waited for the lock.
+    const afterLock = await reuseBrowser(headless, enforceMode);
+    if (afterLock) return afterLock;
+
+    const dir = PROFILE_DIR();
+    await mkdir(dir, { recursive: true });
+    // A stale DevToolsActivePort from a previous run would report a dead port.
+    await rm(path.join(dir, 'DevToolsActivePort'), { force: true });
+
+    const executable = findChrome();
+    const child = spawn(executable, buildArgs(dir, headless, options.url), {
+      detached: true,
+      stdio: 'ignore',
+      // Headed mode must be able to show its window; hiding it would defeat the point.
+      windowsHide: headless,
+    });
+    child.unref();
+
+    const port = await waitForPort(dir, startupTimeout);
+    const info = await probeBrowser(port, 5000);
+    if (!info) throw new Error(`Chrome 已在 ${port} 上启动，但 DevTools 端点不可达`);
+
+    const state: BrowserState = {
+      port,
+      profileDir: dir,
+      mode: headless ? 'headless' : 'headed',
+      startedAt: new Date().toISOString(),
+    };
+    await writeBrowserState(state);
+    return { ...state, endpoint: `http://127.0.0.1:${port}`, reused: false, version: info.Browser ?? '' };
+  } finally {
+    await releaseLock();
   }
-
-  const dir = PROFILE_DIR();
-  await mkdir(dir, { recursive: true });
-  // A stale DevToolsActivePort from a previous run would report a dead port.
-  await rm(path.join(dir, 'DevToolsActivePort'), { force: true });
-
-  const executable = findChrome();
-  const child = spawn(executable, buildArgs(dir, headless, options.url), {
-    detached: true,
-    stdio: 'ignore',
-    // Headed mode must be able to show its window; hiding it would defeat the point.
-    windowsHide: headless,
-  });
-  child.unref();
-
-  const port = await waitForPort(dir, startupTimeout);
-  const info = await probeBrowser(port, 5000);
-  if (!info) throw new Error(`Chrome 已在 ${port} 上启动，但 DevTools 端点不可达`);
-
-  const state: BrowserState = {
-    port,
-    profileDir: dir,
-    mode: headless ? 'headless' : 'headed',
-    startedAt: new Date().toISOString(),
-  };
-  await writeBrowserState(state);
-  return { ...state, endpoint: `http://127.0.0.1:${port}`, reused: false, version: info.Browser ?? '' };
 }
 
 /** Closes the host browser through CDP, then forgets it. */

@@ -17,6 +17,8 @@
   <p><a href="https://github.com/ticktoon/ticktoon/blob/main/README.md">English</a> · <strong>简体中文</strong></p>
 </div>
 
+> **Ticktoon 3.0 是一次破坏性重写。** 2.x 的 scene API 和项目结构与 3.0 不兼容。本 README 介绍 TypeScript 影片项目与 CLI 工作流；详见 [3.0 更新说明](https://github.com/ticktoon/ticktoon/blob/main/docs/release-3.0.zh-CN.md)。
+
 **Ticktoon 是面向 AI 创作的 Canvas 原生视频渲染引擎。**
 
 一条绝对时间线，一个 `tick(frame)`。Ticktoon 将 Canvas 帧直接送入编码器，并在浏览器内导出 MP4 视频。
@@ -34,14 +36,26 @@ Ticktoon 适合用代码创作视频，也适合需要逐帧控制画面、让�
 ## 快速开始
 
 ```bash
-npx ticktoon@next my-film     # 3.0 预发布：生成包含 film.ts、ticktoon.json、timeline.json、AGENTS.md 的项目目录
-cd my-film
-npx ticktoon workbench        # 播放、跳转、逐帧查看、热重载
-npx ticktoon shot 1.2 4.6     # 将指定帧输出为 PNG
-npx ticktoon render           # 导出 MP4
+npx ticktoon@next init my-film
+npx ticktoon@next workbench ./my-film        # 播放、跳转、逐帧查看、主动刷新
+npx ticktoon@next shot 1.2 4.6 --project ./my-film
+npx ticktoon@next render --project ./my-film # 导出 MP4
 ```
 
+`init [dir]` 默认初始化当前目录；`workbench [dir]` 接受项目路径，`shot` / `sheet` / `render` /
+`feedback` 接受 `--project <dir>`。上面的命令停留在父目录，因此保留 `@next`，避免 npx 解析到
+2.x 的 `latest`；执行 `cd my-film` 后，项目本地安装的 3.x 会让 `npx ticktoon` 使用正确版本，
+路径参数也可以省略。
+
 需要 Node 22+ 和 Chrome。一部影片就是一个函数 —— `export function tick(frame)`；CLI 自带渲染页面和本地回环服务，无需配置 bundler、开发服务器或页面入口约定。`AGENTS.md` 是 agent 在编写影片前阅读的创作契约。
+
+`workbench` 提供播放、时间轴、圈注、截帧和导出。第一次执行 `shot` / `sheet` 时，如果 workbench 没运行，Ticktoon 会自动后台启动并保留它，让后续截图和 `render` 复用热页面、本地服务与编译结果；通常不需要手动启动。`render` 只复用已有 workbench，不会主动创建常驻进程；`feedback` 只读写圈注文件，不需要浏览器。人要审片时也可以显式运行 `npx ticktoon workbench` 或加 `--detach`。`npx ticktoon close` 会停止当前项目的 workbench 并关闭浏览器。
+
+### 用于 Agent 平台
+
+如果 Agent 能读写文件并执行 Node 22+ 命令，就不需要单独安装 skill 或 MCP server。初始化后让它阅读 `AGENTS.md`，先用项目的 `check` 脚本做类型与多文件合成编译检查，再用 `shot`、`render` 自查和出片。第一次截图会自动启动并保留 workbench，Agent 不需要自己运行前台常驻命令或管理后台进程。如果平台不会自动加载 `AGENTS.md`，把该文件加入项目指令即可。如果平台不能执行本地 shell 和 Chrome，则需要用一层很薄的工具/MCP 包装调用 CLI，或放到具备这些条件的机器上渲染。
+
+脚手架里的 `film.ts`、配色和旁白都是可运行的 demo。若目标视频不应沿用 Ticktoon 官方示例的外观，要明确给出风格要求，并要求 Agent 替换 demo，而不是只改几句文案。
 
 ## 能做什么
 
@@ -75,7 +89,7 @@ npx ticktoon render           # 导出 MP4
 - **协议类型：** [`src/protocol.ts`](src/protocol.ts)（仓库源码；npm 包内为 `dist/protocol.d.ts`）
 - **多文件编译器与 source map 诊断：** `ticktoon/compiler`
 
-**Ticktoon 3.0 当前通过 `next` 标签提供预发布版本。** 协议版本为 `3.0`，加载时校验。引擎仍专注于 Canvas 渲染内核；风格包、配音、字幕和成片工作流属于更上层的职责。
+协议版本为 `3.0`，加载时校验。引擎仍专注于 Canvas 渲染内核；风格包、配音、字幕和成片工作流属于更上层的职责。
 
 本包提供用于预览、截帧和导出的项目工作台。风格包、配音、字幕和成片工作流不包含在本包中；未来若增加创作层，也应保持轻量，并基于 `ticktoon` API 及其工作台构建。
 

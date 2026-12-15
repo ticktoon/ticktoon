@@ -2,7 +2,7 @@
 
 **English** | [简体中文](engine.zh-CN.md)
 
-**Audience:** developers integrating Ticktoon into their own browser app, or needing the Player / export / compiler API. If you only author a film through the CLI, the generated `AGENTS.md` in your project is enough — you do not need this guide.
+**Audience:** developers integrating Ticktoon into their own browser app, or needing the Player / export / compiler API. If you only author a film through the CLI, read the generated `AGENTS.md`; its source is [`templates/project/AGENTS.md`](../templates/project/AGENTS.md) and it is the canonical agent-facing authoring guide. This guide focuses on embedding and host integration; you do not need it for normal film authoring.
 
 This is the Ticktoon 3.0 usage guide. Protocol fields are authoritative in [`dist/protocol.d.ts`](../dist/protocol.d.ts); implementation and cache details are in [Internals](internals.md); version changes are in the [3.0 release notes](release-3.0.md).
 
@@ -12,8 +12,8 @@ Ticktoon 3.0 is currently a prerelease on the `next` tag:
 
 ```bash
 npm install ticktoon@next
-# or create a project in an empty directory:
-npx ticktoon@next my-film
+# or scaffold a new project folder:
+npx ticktoon@next init my-film
 ```
 
 - Rendering and export run in the browser and require Canvas and WebCodecs. Chrome 120+ is the verified baseline.
@@ -41,20 +41,22 @@ my-film/
 ```
 
 ```bash
-npx ticktoon@next my-film
+npx ticktoon@next init my-film
+npx ticktoon@next workbench ./my-film
+npx ticktoon@next shot 1.2 4.6 --project ./my-film
+npx ticktoon@next render --project ./my-film --out ./my-film/out/film.mp4
+
 cd my-film
-npx ticktoon workbench
-npx ticktoon shot 1.2 4.6
-npx ticktoon render --out out/film.mp4
 npm run voice -- --write
 ```
 
 - No bundler, dev server, hand-written page, or page contract.
-- A new project gets its own folder. Initializing the current directory requires explicit `--here`.
-- The workbench opens in a normal browser tab and provides playback, pause, frame step, seek, and an overview / audio / captions / annotations sidebar, with live updates.
+- `init [dir]` defaults to the current directory; a non-empty directory that is not a Ticktoon project is rejected.
+- The workbench opens in a normal browser tab and provides playback, pause, frame step, seek, and an overview / audio / captions / annotations sidebar. There is no file watcher: run `npx ticktoon reload` after edits, or let `shot` / `render` recompile automatically.
 - The page can save the current frame and export MP4 directly; CLI `shot` / `render` remain the agent and automation interface.
 - Shots default to `<project>/.ticktoon/shots`; CLI exports default to `<project>/.ticktoon/exports`.
-- `npx ticktoon` only reports project status; outside a project it asks for a project name or `--here`.
+- `npx ticktoon init` on an existing project refreshes generated files such as `ticktoon.resources.d.ts` without overwriting authored film/config files.
+- Only one project workbench is active at a time; opening another project stops the previous editor service. The first `shot` / `sheet` auto-starts a detached workbench if none is live and leaves it running; later captures and `render` reuse its warm page. `render` itself does not create one. You can also run `workbench [dir]` in the foreground or with `--detach`; `close` stops the active workbench and browser, and also clears stale state. `feedback` is file-only. Commands resolve an explicit `--project`, then the current directory, then the active workbench. Until 3.0 is promoted to `latest`, keep `@next` in npx commands run from the parent directory; inside an installed project, `npx ticktoon` uses the local 3.x dependency.
 - `narration.txt` holds one caption per line. `npm run voice -- --write` uses the built-in Node Edge TTS client (only the `ws` transport dependency) to synthesize `assets/narration/` and replace narration audio plus cues in `timeline.json`. Edge returns real word boundaries; characters inside each word are distributed evenly. The generated project ships a narration track, so this step is optional.
 
 See sections 5 and 6 for project resources, audio, and cues.
@@ -120,6 +122,8 @@ Authoring projects are TypeScript-only:
 - entries and local modules use `.ts`;
 - `*.d.ts` is for declarations and is not bundled;
 - `.js/.mjs/.mts/.cjs` sources or imports are rejected with a rename fix.
+
+For a non-trivial film, keep `film.ts` as the composition root and split pure helpers and drawing components into `lib/` and `components/`. Modules are lexical organization, not scenes: do not give each file its own playhead, accumulated progress, or lifecycle. Pass `api` (or the needed values) into drawing functions and keep every time value derived from the frame.
 
 ### Randomness
 
@@ -213,7 +217,7 @@ api.model('assets/city.glb', {
 });
 ```
 
-`api.model` owns loading, GLB parsing, the default layer, animation, transform, drawing, and whole-group disposal. Model paths use project-relative paths; the compiler checks literal paths and reports `FILM_MODEL_MISSING` when absent. The internal `AssetStream` is not exposed on the author `api`.
+`api.model` owns loading, GLB parsing, the default layer, animation, transform, drawing, and whole-group disposal. Unlike image/data/video/font resources, a model does **not** need a `resources` entry or a logical name: pass the literal project path `assets/...`. The compiler checks it and reports `FILM_MODEL_MISSING` when absent. Prefer a self-contained `.glb`. `ModelOptions` covers `rect`, `fov`, `camera`, `position`, `rotation`, `scale`, `animation`, `start`, `offset`, `speed`, and `loop`; `animation` accepts a clip name or index. The internal `AssetStream` is not exposed on the author `api`.
 
 ## 6. Audio and timeline
 
@@ -279,7 +283,22 @@ Project-mode `render` reuses the workbench page, but export uses its own Player 
 
 ## 8. Multi-file compilation and QA
 
-`compileFilm()` is Node-only:
+New projects provide one everyday check command:
+
+```bash
+npm run check
+```
+
+It runs `tsc --noEmit` followed by `ticktoon compile`, which collects every local `.ts` module and runs the same composition pipeline as `shot` / `render` without launching Chrome. This is faster than a frame render and catches compiler diagnostics that TypeScript alone does not check.
+
+For CI or custom tooling, the underlying CLI is also available:
+
+```bash
+npx ticktoon compile
+npx ticktoon compile --out .ticktoon/film.js  # advanced: also writes film.js.map
+```
+
+For custom hosts, `compileFilm()` is the Node-only lower-level entry:
 
 ```ts
 import { compileFilm, locateFilmError } from 'ticktoon/compiler';
@@ -322,7 +341,7 @@ stage.draw(ctx);
 
 ## 10. Known limitations
 
-- The workbench is foreground-only; background daemonization and multi-project isolation are not implemented.
+- One active workbench project is supported; concurrent multi-project editing is intentionally not isolated.
 - Code-synthesized PCM does not guarantee arbitrary seek; file audio is seek-safe.
 - Page export prefers the File System Access API and streams to disk; when unavailable it falls back to an in-memory Blob. Long exports still need chunked writing.
 - SRT/VTT parsing belongs to upstream tools, not the engine.

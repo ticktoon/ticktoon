@@ -28,10 +28,10 @@ export type {
 /**
  * Resource names declared in `ticktoon.json`, mapped to their declared type.
  *
- * `npx ticktoon init` writes a `ticktoon.resources.d.ts` beside the film that
+ * `npx ticktoon init` writes and refreshes a `ticktoon.resources.d.ts` beside the film that
  * augments this interface, so `api.image('logo')` is checked against the files
  * the project actually has. Add a resource to `ticktoon.json` and re-run
- * `npx ticktoon` to regenerate it.
+ * `npx ticktoon init` to regenerate it.
  */
 export interface ResourceMap {}
 

@@ -28,7 +28,7 @@ npm run dev
 ```jsonc
 "dependencies": {
   "ticktoon": "file:..",          // 本地引擎
-  // "ticktoon": "3.0.0-beta.1"  // npm 发布的预发布版本
+  // "ticktoon": "3.0.0-beta.4"  // npm 发布的预发布版本
 }
 ```
 

@@ -17,6 +17,8 @@
   <p><strong>English</strong> · <a href="https://github.com/ticktoon/ticktoon/blob/main/README.zh-CN.md">简体中文</a></p>
 </div>
 
+> **Ticktoon 3.0 is a breaking rewrite.** The 2.x scene API and project structure are not compatible with 3.0. This README covers the TypeScript film-project and CLI workflow; see the [3.0 release notes](https://github.com/ticktoon/ticktoon/blob/main/docs/release-3.0.md).
+
 **Ticktoon is a Canvas-native video rendering engine for AI authoring.**
 
 One absolute timeline, one `tick(frame)`. Ticktoon renders Canvas frames directly into the encoder and exports MP4 video in the browser.
@@ -34,20 +36,40 @@ Ticktoon is suited to code-authored video and browser applications that need fra
 ## Quick start
 
 ```bash
-npx ticktoon@next my-film     # 3.0 prerelease: a project folder with film.ts, ticktoon.json, timeline.json, AGENTS.md
-cd my-film
-npx ticktoon workbench        # play, seek, frame-step, live reload
-npx ticktoon shot 1.2 4.6     # frames, as PNG
-npx ticktoon render           # MP4
+npx ticktoon@next init my-film
+npx ticktoon@next workbench ./my-film        # play, seek, frame-step, explicit refresh
+npx ticktoon@next shot 1.2 4.6 --project ./my-film
+npx ticktoon@next render --project ./my-film # MP4
 ```
+
+`init [dir]` defaults to the current directory. `workbench [dir]` accepts a project path, and
+`shot` / `sheet` / `render` / `feedback` accept `--project <dir>`. The examples above stay in the
+parent directory, so they keep `@next`; after `cd my-film`, the project-local 3.x install lets
+`npx ticktoon` resolve to the right version and the path arguments can be omitted.
 
 Node 22+ and Chrome. A film is one function — `export function tick(frame)` — and the CLI
 brings its own render page and loopback server, so there is no bundler, dev server or page
 convention to set up. `AGENTS.md` is the contract an agent reads before writing the film.
 
-The workbench opens in a normal browser tab with playback, audio/cue timelines, frame annotations,
-frame capture, and MP4 export. CLI `shot` / `sheet` / `render` / `feedback` remain the agent and
-automation interface.
+The workbench is a human-facing review surface with playback, audio/cue timelines, frame
+annotations, frame capture, and MP4 export. On the first `shot` / `sheet`, Ticktoon automatically
+starts a background workbench and leaves it running so later captures and `render` reuse the warm
+GPU page, loopback server, and compiled film. `render` reuses an existing workbench but does not
+create one; `feedback` is file-only. You can also open the UI explicitly with
+`npx ticktoon workbench` or `--detach`. `npx ticktoon close` stops the project workbench and browser.
+
+### Use with coding agents
+
+A separate skill or MCP server is not required when the agent can read and write files and run
+Node 22+ commands. After `init`, tell it to read `AGENTS.md` and use the project's `check` script,
+then `shot` and `render`. The first capture starts a persistent workbench automatically, so the
+agent does not need to run the foreground command or manage a background process itself. If the
+platform does not load `AGENTS.md` automatically, add that file to its project instructions. If it cannot
+run a local shell and Chrome, expose the CLI through a thin tool/MCP wrapper or render on a machine
+that can.
+
+The starter `film.ts`, palette, and narration are a working demo. Give the agent an explicit style
+brief and tell it to replace the demo when the result should not look like Ticktoon's own video.
 
 ## What you can build with it
 
@@ -82,7 +104,7 @@ automation interface.
 - **Protocol types:** [`src/protocol.ts`](src/protocol.ts) (source; `dist/protocol.d.ts` in the npm package)
 - **Multi-file compiler and source-map diagnostics:** `ticktoon/compiler`
 
-**Ticktoon 3.0 is currently a prerelease on the `next` tag.** The protocol version is `3.0` and is validated at load time. The engine remains a focused Canvas rendering core; style packages, voice-over, captions, and production workflows belong above it.
+The protocol version is `3.0` and is validated at load time. The engine remains a focused Canvas rendering core; style packages, voice-over, captions, and production workflows belong above it.
 
 The engine ships the project workbench for previewing, frame capture, and export. Style packages, voice-over, captions, and production workflows are not part of this package; any future authoring layer should stay thin and build on the `ticktoon` API and its workbench.
 

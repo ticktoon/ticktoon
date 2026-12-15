@@ -2,16 +2,19 @@
 /**
  * ticktoon CLI.
  *
- * `ticktoon` with no arguments is the entry point a person or an agent runs
- * once per project: it creates the film, the config and the agent contract, or
- * reports the state of an existing one. Everything after that is driven by the
- * verbs below, which the agent reads from `AGENTS.md` instead of remembering.
+ * `ticktoon <name>` creates a project; `ticktoon init` initializes the current
+ * directory. The workbench is the project editor in the shared host browser,
+ * not a file watcher: after editing, explicitly reload or run shot/render.
  */
-import { watch } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { mkdir, open, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
-import { browserStatus, clearResolvedAnnotations, clearWorkbenchState, deleteAnnotation, ensureBrowser, findProject, initProject, openSession, readAnnotations, readProjectConfig, shutdownBrowser, updateAnnotation, writeWorkbenchState } from '../dist/host/index.js';
+import { fileURLToPath } from 'node:url';
+import { browserStatus, buildFilmPayload, clearActiveWorkbench, clearResolvedAnnotations, clearWorkbenchState, deleteAnnotation, ensureBrowser, findProject, initProject, openSession, readAnnotations, readWorkbenchState, setActiveWorkbench, shutdownBrowser, updateAnnotation, writeWorkbenchState } from '../dist/host/index.js';
+
+const VALUE_FLAGS = new Set(['out', 'columns', 'url', 'project']);
+const BOOLEAN_FLAGS = new Set(['headless', 'json', 'all', 'resolved', 'force', 'no-install', 'detach']);
 
 function parseArgs(argv) {
   const flags = {};
@@ -29,7 +32,7 @@ function parseArgs(argv) {
       continue;
     }
     const next = argv[index + 1];
-    if (next !== undefined && !next.startsWith('--')) {
+    if (next !== undefined && !next.startsWith('--') && !BOOLEAN_FLAGS.has(body)) {
       flags[body] = next;
       index += 1;
     } else {
@@ -37,6 +40,27 @@ function parseArgs(argv) {
     }
   }
   return { flags, positional };
+}
+
+/**
+ * Finds the command/project token even when flags come first. Value flags are
+ * skipped while scanning, so `--project my-film workbench` behaves like
+ * `workbench --project my-film`.
+ */
+function splitCommand(argv) {
+  for (let index = 0; index < argv.length; index += 1) {
+    const item = argv[index];
+    if (item.startsWith('-')) {
+      const body = item.slice(2);
+      if (item.startsWith('--') && !item.includes('=') && VALUE_FLAGS.has(body)) index += 1;
+      continue;
+    }
+    return {
+      rawCommand: item,
+      rest: [...argv.slice(0, index), ...argv.slice(index + 1)],
+    };
+  }
+  return { rawCommand: null, rest: argv };
 }
 
 function parseTimes(positional) {
@@ -58,27 +82,32 @@ function printUsage() {
   process.stdout.write([
     '用法：ticktoon [项目名] [命令]',
     '',
-    '  <项目名>               新建独立项目文件夹并初始化',
-    '  --here                 在当前空目录初始化（显式确认）',
-    '  （不带参数）           在项目内报告状态；项目外提示指定项目名',
-    '  init <目录> [--force]  显式初始化：目录须为空或已是 ticktoon 项目',
-    '  workbench              打开工作台：播放、逐帧、seek，改源码自动重载',
+    '  <项目名>               新建独立项目文件夹并初始化（init <项目名> 的简写）',
+    '  init [目录] [--force]  初始化或幂等刷新项目；目录默认当前目录',
+    '  workbench [目录] [--detach]  打开项目编辑器；--detach 后台启动并返回 URL',
+    '  reload                 重新编译并刷新当前工作台页面',
+    '  compile [目录]         多文件合成编译与资源检查，不启动浏览器（--out 输出 JS）',
     '  shot   <时间...>       截若干帧为 PNG，输出到 .ticktoon/shots',
     '  sheet  <时间...>       截若干帧并拼一张联系表（--columns=3）',
     '  render [--out=a.mp4]   渲染整片并写 MP4',
     '  feedback [--json]      列出未处理圈注；resolve/dismiss/delete <id>',
-    '  status                 查看宿主浏览器状态',
-    '  close                  关闭宿主浏览器',
-    '  reap                   清理已失效的状态记录',
+    '  close                  停止当前 workbench 并关闭宿主浏览器，同时清理失效状态',
     '',
-    '所有命令共用同一个宿主浏览器，只有第一次付冷启动成本。',
+    '  --project <目录>       指定项目根目录；shot/sheet/render/feedback 等可用',
+    '  未指定目录时，先从当前目录向上查找，否则使用当前打开的工作台项目',
+    '',
+    '同一时刻只有一个 active 项目；切换 workbench 项目会停止旧的编辑器服务。',
+    '代码修改后运行 reload；shot/render 会自动重新编译。首次 shot/sheet 会自动预热 workbench。',
   ].join('\n') + '\n');
 }
 
 function printAccessCard(dir, film) {
+  const relative = path.relative(process.cwd(), dir) || '.';
+  const cdTarget = /\s/.test(relative) ? `"${relative}"` : relative;
   const lines = [
     '',
-    `接入卡（${path.relative(process.cwd(), dir) || '.'}）`,
+    `接入卡（${relative}）`,
+    ...(relative === '.' ? [] : ['', `  进入项目：cd ${cdTarget}`]),
     '',
     '  影片是一个函数：film.ts 里的 export function tick(frame)',
     '  时间只能由 frame 推导（t = frame / fps），禁止时钟、Math.random、模块级可变状态',
@@ -91,25 +120,52 @@ function printAccessCard(dir, film) {
     '  api.THREE  api.renderer  api.three(key, opts)  api.model(src, opts)',
     "  audio.sfx('pcm', { data, rate, gain, pan, loop, dur })",
     '  timeline.json                        文件音频（BGM/旁白）与字幕 cues',
+    '  多文件：film.ts 组合 ./components 与 ./lib；文件不是独立 scene，不各自计时',
+    "  GLB：api.model('assets/scene.glb', opts) 直接传路径，无需 resources 声明",
     '',
-    '  npx tsc --noEmit                    类型自检，比 render 便宜得多',
+    '  npm run check                       类型 + 多文件合成编译，不启动浏览器',
     '  npx ticktoon shot 0.5 3 7.5         自查，出 PNG',
     '  npx ticktoon sheet 0 2 4 6 8 --columns 3',
     '  npx ticktoon render --out out/film.mp4',
-    '  npx ticktoon workbench              给人看的工作台：播放、逐帧、seek',
+    '  npx ticktoon reload                改完代码后主动刷新编辑器',
+    '  npx ticktoon workbench             打开编辑器（首次 shot/sheet 也会自动预热）',
   ];
   if (film) lines.push('', `  当前 film：${film.width}×${film.height} · ${film.fps} fps · ${film.duration.toFixed(2)}s`);
   process.stdout.write(lines.join('\n') + '\n');
 }
 
 const KNOWN_COMMANDS = new Set([
-  'init', 'workbench', 'shot', 'sheet', 'render', 'export',
-  'feedback', 'open', 'reload', 'status', 'close', 'reap', 'help', '--help', '-h',
+  'init', 'workbench', 'compile', 'shot', 'sheet', 'render',
+  'feedback', 'open', 'reload', 'close', 'help', '--help', '-h',
 ]);
 
-/** Project directory for the current working directory, if any. */
-async function currentProject() {
-  return findProject(process.cwd());
+/**
+ * Resolves the project root. Without an explicit path, preserve the usual
+ * "run it from anywhere inside the project" lookup. An explicit path must be
+ * the project root itself, so a typo cannot silently fall back to an ancestor.
+ */
+async function currentProject(flags = {}, explicitDir = null) {
+  if (explicitDir && typeof flags.project === 'string') {
+    throw new Error('项目目录只能指定一个：[目录] 或 --project');
+  }
+  if (flags.project === true) throw new Error('--project 需要一个目录');
+  const requested = explicitDir ?? (typeof flags.project === 'string' ? flags.project : null);
+  if (requested) {
+    const dir = path.resolve(process.cwd(), requested);
+    if (!(await isProjectDir(dir))) {
+      throw new Error(`指定目录不是 ticktoon 项目：${dir}\nfix: 先运行 npx ticktoon init ${dir}`);
+    }
+    return dir;
+  }
+  const local = await findProject(process.cwd());
+  if (local) return local;
+  const status = await browserStatus();
+  const active = status.state?.activeDir;
+  return active && await isProjectDir(active) ? active : null;
+}
+
+function missingProjectError() {
+  return new Error('找不到 ticktoon 项目：进入项目目录，或用 --project <目录> 指定；新建项目运行 npx ticktoon init <目录>');
 }
 
 async function directoryEntries(dir) {
@@ -128,18 +184,6 @@ async function isProjectDir(dir) {
   }
 }
 
-async function reportProject(dir) {
-  process.stdout.write(`ticktoon 项目：${dir}\n`);
-  let film = null;
-  try {
-    const config = await readProjectConfig(dir);
-    film = { width: config.width, height: config.height, fps: config.fps, duration: config.duration };
-  } catch {
-    // The project is reporting status; a broken config is surfaced on the next render.
-  }
-  printAccessCard(dir, film);
-}
-
 async function createProject(dir, flags) {
   const result = await initProject(dir, {
     install: flags['no-install'] !== true,
@@ -152,102 +196,172 @@ async function createProject(dir, flags) {
   printAccessCard(result.dir, null);
 }
 
+/** Stops the previous project editor before the shared page switches projects. */
+async function switchActiveProject(dir) {
+  const status = await browserStatus();
+  const previous = status.state;
+  if (previous?.activeDir && path.resolve(previous.activeDir) !== path.resolve(dir)) {
+    process.stdout.write(`切换项目：停止上一个 workbench（${previous.activeDir}）\n`);
+    await stopWorkbench(previous.activeDir, previous.activePid ?? null);
+  }
+}
+
 /**
- * Opens the project page, keeps it alive, and reloads it when authoring inputs
- * change. Kept in one place so every command that opens the project page uses
- * the same watch rules.
+ * Owns the loopback server for the project editor. There is no file watcher:
+ * edits are picked up by an explicit reload or by the next shot/render compile.
  */
 async function runWorkbench(dir, options, label) {
+  await switchActiveProject(dir);
   const session = await openSession({ project: dir, reuseWorkbench: false, tolerateStartupError: true, ...options });
-  await writeWorkbenchState(dir, { url: session.url, dir, pid: process.pid, startedAt: new Date().toISOString() });
+  const state = { url: session.url, dir, pid: process.pid, startedAt: new Date().toISOString() };
+  await writeWorkbenchState(dir, state);
+  await setActiveWorkbench({ dir, pid: process.pid });
   process.stdout.write(`${label}已打开  ${session.url}\n`);
   if (session.film) {
     process.stdout.write(`  film  ${session.film.width}×${session.film.height} · ${session.film.fps} fps · ${session.film.duration.toFixed(2)}s\n`);
   } else if (session.initialError) {
     const first = session.initialError.split('\n')[0];
-    process.stdout.write(`  初始编译失败：${first}\n  诊断见工作台；修复后会重试\n`);
+    process.stdout.write(`  初始编译失败：${first}\n  诊断见工作台；修复后运行 npx ticktoon reload\n`);
   }
-  process.stdout.write('  改 film.ts / timeline.json / ticktoon.json / assets 会自动重载。Ctrl+C 退出（浏览器保留，下次直接复用）\n');
-
-  let timer = null;
-  const watcher = watch(dir, { recursive: true }, (_event, name) => {
-    if (!name) return;
-    const relative = String(name).split(path.sep).join('/');
-    if (/^(node_modules|\.ticktoon|out|dist|build)(\/|$)/.test(relative)) return;
-    const isSource = relative.endsWith('.ts') && !relative.toLowerCase().endsWith('.d.ts');
-    const isConfig = relative === 'ticktoon.json';
-    const isTimeline = relative === 'timeline.json';
-    const isAsset = relative.startsWith('assets/');
-    if (!isSource && !isConfig && !isTimeline && !isAsset) return;
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      process.stdout.write(`重载中（${relative}）…\n`);
-      session.updateFilm().then(
-        (film) => {
-          process.stdout.write(`已重载${film ? `  ${film.width}×${film.height} · ${film.duration.toFixed(2)}s` : ''}\n`);
-        },
-        (error) => process.stdout.write(`重载失败：${error instanceof Error ? error.message : String(error)}\n`),
-      );
-    }, 250);
-  });
+  process.stdout.write('  代码改完后运行 npx ticktoon reload；shot/render 会自动重新编译。Ctrl+C 停止服务（浏览器保留）\n');
 
   await new Promise((resolve) => {
-    const stop = () => {
-      watcher.close();
-      clearTimeout(timer);
-      resolve();
-    };
+    const stop = () => resolve();
     process.once('SIGINT', stop);
     process.once('SIGTERM', stop);
   });
   await clearWorkbenchState(dir);
+  await clearActiveWorkbench(process.pid, dir);
   session.close();
 }
 
+/** Starts the normal foreground workbench as a detached child and waits until its URL is live. */
+async function detachWorkbench(dir, options = {}) {
+  const existing = await readWorkbenchState(dir);
+  if (existing) {
+    if (!options.silent) process.stdout.write(`工作台已在运行  ${existing.url}\n  pid ${existing.pid}\n`);
+    return existing;
+  }
+
+  const stateDir = path.join(dir, '.ticktoon');
+  await mkdir(stateDir, { recursive: true });
+  const logPath = path.join(stateDir, 'workbench.log');
+  const log = await open(logPath, 'a');
+  const args = [fileURLToPath(import.meta.url), 'workbench', '.'];
+  if (options.headless) args.push('--headless');
+  if (options.outDir) args.push('--out', options.outDir);
+
+  let spawnError = null;
+  const child = spawn(process.execPath, args, {
+    cwd: dir,
+    detached: true,
+    windowsHide: true,
+    stdio: ['ignore', log.fd, log.fd],
+  });
+  child.on('error', (error) => { spawnError = error; });
+  await log.close().catch(() => undefined);
+  child.unref();
+
+  const deadline = Date.now() + 90000;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    if (spawnError) throw spawnError;
+    const state = await readWorkbenchState(dir);
+    if (state) {
+      if (!options.silent) {
+        process.stdout.write(`工作台已启动  ${state.url}\n  pid ${state.pid}\n  日志 ${logPath}\n  停止 npx ticktoon close\n`);
+      }
+      return state;
+    }
+    if (child.exitCode !== null) {
+      throw new Error(`workbench 启动失败（退出码 ${child.exitCode}）\n日志：${logPath}`);
+    }
+  }
+  throw new Error(`workbench 尚未就绪；可查看日志 ${logPath}`);
+}
+
+/**
+ * Captures are iterative: on the first shot/sheet, leave a warm workbench behind
+ * so the next command reuses its HTTP server and compiled page instead of
+ * navigating and rebuilding again. Render only reuses an existing one.
+ */
+async function ensureWorkbenchForCaptures(dir, options) {
+  if (await readWorkbenchState(dir)) return;
+  const state = await detachWorkbench(dir, { ...options, silent: true });
+  process.stdout.write(`首次截图已启动常驻工作台（pid ${state.pid}），后续 shot/render 将复用；npx ticktoon close 停止\n`);
+}
+
+async function workbenchPid(dir) {
+  try {
+    const state = JSON.parse(await readFile(path.join(dir, '.ticktoon', 'workbench.json'), 'utf8'));
+    return Number.isInteger(state.pid) ? state.pid : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Returns true when a live pid was signalled. The state files are cleared either way. */
+async function stopWorkbench(dir, fallbackPid = null) {
+  const pid = (await workbenchPid(dir)) ?? fallbackPid;
+  await clearWorkbenchState(dir);
+  await clearActiveWorkbench(pid ?? undefined, dir);
+  if (!pid || pid === process.pid) return false;
+  try {
+    process.kill(pid, 'SIGTERM');
+    return true;
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'ESRCH') return false;
+    throw error;
+  }
+}
+
 async function main() {
-  const [, , rawCommand, ...rest] = process.argv;
-  // A leading non-flag token is a known command, or the name of a new project.
-  const isFlag = Boolean(rawCommand && rawCommand.startsWith('-'));
-  const isHelp = rawCommand === '--help' || rawCommand === '-h';
-  let command = isHelp ? 'help' : 'init';
+  const argv = process.argv.slice(2);
+  if (argv.includes('--help') || argv.includes('-h')) {
+    printUsage();
+    return;
+  }
+  const { rawCommand, rest } = splitCommand(argv);
+  if (!rawCommand) {
+    printUsage();
+    return;
+  }
+  // The first positional token is a known command, or the name of a new project.
+  let command = 'init';
   let implicitProject = null;
-  if (!isHelp && rawCommand && !isFlag) {
+  if (rawCommand) {
     if (KNOWN_COMMANDS.has(rawCommand)) command = rawCommand;
     else implicitProject = rawCommand;
   }
-  const { flags, positional } = parseArgs(
-    isHelp ? [] : rawCommand && !isFlag ? rest : isFlag ? [rawCommand, ...rest] : rest,
-  );
-  const headless = flags.headless === true;
+  const { flags, positional } = parseArgs(rest);
+  if (flags.project === true) throw new Error('--project 需要一个目录');
+  // Undefined means "reuse the current browser mode"; only an explicit
+  // --headless forces a mode check or a new headless launch.
+  const headless = flags.headless === true ? true : undefined;
   const outDir = typeof flags.out === 'string' ? flags.out : undefined;
 
   switch (command) {
     case 'init': {
-      const here = flags.here === true;
-      if (implicitProject && (here || positional[0])) {
+      if (implicitProject && positional[0]) {
         throw new Error('项目名只能写一个：npx ticktoon <项目名>');
       }
-      const target = implicitProject ?? positional[0] ?? null;
-      if (target && here) throw new Error('不能同时指定项目名和 --here');
-
-      let dir;
-      if (target) {
-        dir = path.resolve(process.cwd(), target);
-      } else if (here) {
-        dir = process.cwd();
-      } else {
-        const existing = await currentProject();
-        if (existing) {
-          await reportProject(existing);
-          return;
-        }
-        throw new Error('请指定项目名：npx ticktoon <项目名>\n确认当前目录作为项目时，加 --here');
+      if (rawCommand === 'init' && positional.length > 1) {
+        throw new Error('用法：ticktoon init [目录]');
       }
+      const flagTarget = rawCommand === 'init' && typeof flags.project === 'string' ? flags.project : null;
+      if (flagTarget && (implicitProject || positional[0])) {
+        throw new Error('项目目录只能指定一个：[目录] 或 --project');
+      }
+      const target = implicitProject ?? positional[0] ?? flagTarget;
+
+      // `init` defaults to the current directory. The empty-directory guard
+      // below still prevents scaffolding into an unrelated project.
+      const dir = target ? path.resolve(process.cwd(), target) : process.cwd();
 
       const entries = await directoryEntries(dir);
       const projectExists = await isProjectDir(dir);
       if (entries && entries.length > 0 && !projectExists) {
-        throw new Error(`目录非空，不能把项目混进去：${dir}\nfix: 换一个项目名，或先把目录清空`);
+        throw new Error(`目录非空，不能把项目混进去：${dir}\nfix: 指定一个空目录，或先清空当前目录`);
       }
 
       if (projectExists) {
@@ -256,7 +370,10 @@ async function main() {
           process.stdout.write(`ticktoon 项目已重置：${result.dir}\n`);
           printAccessCard(result.dir, null);
         } else {
-          await reportProject(dir);
+          // Idempotent refresh: writeOnce preserves authored files, while the
+          // resource declaration and package script defaults are regenerated.
+          await initProject(dir, { install: false, force: false });
+          process.stdout.write(`ticktoon 项目已刷新：${dir}\n`);
         }
         return;
       }
@@ -266,15 +383,53 @@ async function main() {
     }
 
     case 'workbench': {
-      const dir = await currentProject();
-      if (!dir) throw new Error('当前目录不是 ticktoon 项目。先运行 npx ticktoon <项目名>，或在空目录加 --here');
+      if (positional.length > 1) throw new Error('用法：ticktoon workbench [目录]');
+      const dir = await currentProject(flags, positional[0] ?? null);
+      if (!dir) throw missingProjectError();
+      if (flags.detach === true) {
+        await detachWorkbench(dir, { headless, ...(outDir ? { outDir } : {}) });
+        return;
+      }
       await runWorkbench(dir, { headless, ...(outDir ? { outDir } : {}) }, '工作台');
+      return;
+    }
+
+    case 'compile': {
+      if (positional.length > 1) throw new Error('用法：ticktoon compile [目录] [--out=film.js]');
+      if (flags.out === true) throw new Error('--out 需要输出文件路径');
+      const dir = await currentProject(flags, positional[0] ?? null);
+      if (!dir) throw missingProjectError();
+      const payload = await buildFilmPayload(dir, 'http://127.0.0.1');
+      if (payload.error) {
+        process.stderr.write(`${payload.error}\n`);
+        process.exitCode = 1;
+        return;
+      }
+      const film = payload.film;
+      if (!film) throw new Error('编译完成但没有返回 film');
+
+      if (typeof flags.out === 'string') {
+        const target = path.resolve(process.cwd(), flags.out);
+        await mkdir(path.dirname(target), { recursive: true });
+        let code = film.code;
+        if (film.sourceMap) {
+          const mapName = `${path.basename(target)}.map`;
+          await writeFile(`${target}.map`, film.sourceMap, 'utf8');
+          code += `\n//# sourceMappingURL=${mapName}\n`;
+        }
+        await writeFile(target, code, 'utf8');
+        process.stdout.write(`${target}  ${(film.code.length / 1024).toFixed(1)} KB\n`);
+      } else {
+        process.stdout.write(`编译通过  ${film.width}×${film.height} · ${film.fps} fps · ${film.duration.toFixed(2)}s · ${(film.code.length / 1024).toFixed(1)} KB\n`);
+      }
       return;
     }
 
     case 'shot': {
       const times = parseTimes(positional);
-      const dir = await currentProject();
+      const dir = await currentProject(flags);
+      if (!dir && !urlOf(flags)) throw missingProjectError();
+      if (dir) await ensureWorkbenchForCaptures(dir, { headless });
       const session = await openSession({ headless, ...(dir ? { project: dir } : {}), ...(urlOf(flags) ? { url: urlOf(flags) } : {}), ...(outDir ? { outDir } : {}) });
       try {
         const shots = await session.capture(times);
@@ -290,7 +445,9 @@ async function main() {
     case 'sheet': {
       const times = parseTimes(positional);
       const columns = typeof flags.columns === 'string' ? Number(flags.columns) : undefined;
-      const dir = await currentProject();
+      const dir = await currentProject(flags);
+      if (!dir && !urlOf(flags)) throw missingProjectError();
+      if (dir) await ensureWorkbenchForCaptures(dir, { headless });
       const session = await openSession({ headless, ...(dir ? { project: dir } : {}), ...(urlOf(flags) ? { url: urlOf(flags) } : {}), ...(outDir ? { outDir } : {}) });
       try {
         const sheet = await session.sheet(times, { ...(columns && Number.isFinite(columns) ? { columns } : {}), ...(outDir ? { outDir } : {}) });
@@ -301,11 +458,10 @@ async function main() {
       return;
     }
 
-    case 'render':
-    case 'export': {
+    case 'render': {
       const target = typeof flags.out === 'string' ? flags.out : undefined;
-      const dir = await currentProject();
-      if (!dir && !urlOf(flags)) throw new Error('当前目录不是 ticktoon 项目。先运行 npx ticktoon <项目名>，或在空目录加 --here');
+      const dir = await currentProject(flags);
+      if (!dir && !urlOf(flags)) throw missingProjectError();
       const session = await openSession({ headless, ...(dir ? { project: dir } : {}), ...(urlOf(flags) ? { url: urlOf(flags) } : {}) });
       try {
         const result = await session.exportVideo({
@@ -330,11 +486,13 @@ async function main() {
     }
 
     case 'reload': {
-      const dir = await currentProject();
+      const dir = await currentProject(flags);
       const session = await openSession({ headless, ...(dir ? { project: dir } : {}), ...(urlOf(flags) ? { url: urlOf(flags) } : {}) });
       try {
-        await session.reload();
-        process.stdout.write('页面已重新加载\n');
+        // For a project page, openSession already recompiles and swaps the film
+        // in place, which is the explicit refresh the editor needs.
+        if (!dir) await session.reload();
+        process.stdout.write(dir ? '已重新编译并刷新工作台\n' : '页面已重新加载\n');
       } finally {
         session.close();
       }
@@ -342,8 +500,8 @@ async function main() {
     }
 
     case 'feedback': {
-      const dir = await currentProject();
-      if (!dir) throw new Error('当前目录不是 ticktoon 项目');
+      const dir = await currentProject(flags);
+      if (!dir) throw missingProjectError();
       const action = positional[0] ?? null;
       const id = positional[1] ?? null;
       if (action === 'resolve' || action === 'dismiss') {
@@ -388,34 +546,19 @@ async function main() {
       return;
     }
 
-    case 'status': {
-      const status = await browserStatus();
-      if (status.running && status.state) {
-        process.stdout.write(`运行中  ${status.endpoint}  ${status.version}\n配置文件  ${status.state.profileDir}\n启动于    ${status.state.startedAt}\n`);
-      } else if (status.state) {
-        process.stdout.write(`已有配置但实例未运行：${status.state.profileDir}\n下次截图会自动启动。\n`);
-      } else {
-        process.stdout.write('宿主浏览器未运行。执行 ticktoon workbench / shot 会自动启动。\n');
-      }
-      const dir = await currentProject();
-      if (dir) process.stdout.write(`当前项目  ${dir}\n`);
-      return;
-    }
-
     case 'close': {
+      const status = await browserStatus();
+      const active = status.state;
+      let stopped = false;
+      if (active?.activeDir) {
+        stopped = await stopWorkbench(active.activeDir, active.activePid ?? null);
+      } else {
+        const dir = await currentProject(flags).catch(() => null);
+        if (dir) stopped = await stopWorkbench(dir);
+      }
+      if (stopped) process.stdout.write('workbench 进程已停止\n');
       const closed = await shutdownBrowser();
       process.stdout.write(closed ? '宿主浏览器已关闭\n' : '宿主浏览器本来就没运行\n');
-      return;
-    }
-
-    case 'reap': {
-      const status = await browserStatus();
-      if (status.state && !status.running) {
-        await shutdownBrowser();
-        process.stdout.write('已清理失效记录\n');
-      } else {
-        process.stdout.write('没有需要清理的记录\n');
-      }
       return;
     }
 

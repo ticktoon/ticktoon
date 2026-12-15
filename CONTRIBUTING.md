@@ -24,7 +24,7 @@ The terminal stays attached to the workbench. `Ctrl+C` stops the workbench and t
 
 | You changed | What happens | What to do |
 |---|---|---|
-| `film.ts` / `timeline.json` | The project watcher updates the workbench in place | Nothing |
+| `film.ts` / `timeline.json` | Run `npx ticktoon reload`, or `shot` / `render` to recompile | Nothing |
 | `workbench/code-page.ts` / `.html` | esbuild rebuilds `dist/code-page.js` | Reload the workbench tab (`Ctrl+R`) |
 | `src/**` runtime code | `tsc --watch` writes new `dist` | Reload the tab; restart `workbench` if the host process changed |
 | `src/host/browser.ts` or other host process code | `tsc --watch` writes new `dist` | Stop `workbench`, then run `npm run playground` again |
@@ -68,6 +68,8 @@ npm pack
 mkdir -p /tmp/ticktoon-pack && cd /tmp/ticktoon-pack
 npm init -y
 npm install /path/to/ticktoon-3.0.0-beta.4.tgz
-npx ticktoon --here
+./node_modules/.bin/ticktoon init film --no-install
+cd film
+npm install /path/to/ticktoon-3.0.0-beta.4.tgz
 npx ticktoon workbench
 ```

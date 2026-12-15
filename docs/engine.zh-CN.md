@@ -2,7 +2,7 @@
 
 [English](engine.md) | **简体中文**
 
-**读者：** 想把 Ticktoon 集成进自有浏览器应用、或需要 Player / 导出 / 编译器 API 的开发者。如果你只是用 CLI 写一部影片，项目里生成的 `AGENTS.md` 就够了，不必读本文。
+**读者：** 想把 Ticktoon 集成进自有浏览器应用、或需要 Player / 导出 / 编译器 API 的开发者。如果你只是用 CLI 写影片，请读项目生成的 `AGENTS.md`；它的源文件是 [`templates/project/AGENTS.md`](../templates/project/AGENTS.md)，也是面向 Agent 的唯一创作指南。本文侧重嵌入和宿主集成，普通影片创作不必读。
 
 本文是 Ticktoon 3.0 的使用说明。协议字段以 [`dist/protocol.d.ts`](../dist/protocol.d.ts) 为准；内部结构和缓存模型见[设计与实现](internals.zh-CN.md)；版本变化见 [3.0 更新说明](release-3.0.zh-CN.md)。
 
@@ -12,8 +12,8 @@ Ticktoon 3.0 当前是 `next` 标签上的预发布版本：
 
 ```bash
 npm install ticktoon@next
-# 或者在空目录创建项目：
-npx ticktoon@next my-film
+# 或者新建一个项目文件夹：
+npx ticktoon@next init my-film
 ```
 
 - 运行时是浏览器：需要 Canvas 和 WebCodecs，Chrome 120+ 是验证基准。
@@ -41,20 +41,22 @@ my-film/
 ```
 
 ```bash
-npx ticktoon@next my-film
+npx ticktoon@next init my-film
+npx ticktoon@next workbench ./my-film
+npx ticktoon@next shot 1.2 4.6 --project ./my-film
+npx ticktoon@next render --project ./my-film --out ./my-film/out/film.mp4
+
 cd my-film
-npx ticktoon workbench
-npx ticktoon shot 1.2 4.6
-npx ticktoon render --out out/film.mp4
 npm run voice -- --write
 ```
 
 - 不需要 bundler、dev server 或手写页面。
-- 新项目必须建独立文件夹；当前目录初始化必须显式 `--here`。
-- 工作台在宿主浏览器的普通标签页中打开，负责播放、暂停、逐帧、seek，以及概览 / 音频 / 字幕 / 圈注侧栏，源码变化后原地更新。
+- `init [dir]` 默认初始化当前目录；非空且不是 Ticktoon 项目的目录会被拒绝。
+- 工作台在宿主浏览器的普通标签页中打开，负责播放、暂停、逐帧、seek，以及概览 / 音频 / 字幕 / 圈注侧栏。没有文件 watcher；改完代码运行 `npx ticktoon reload`，或让 `shot` / `render` 自动重新编译。
 - 页面内可以直接保存当前帧、导出 MP4；命令行 `shot` / `render` 仍然用于 Agent 和自动化。
 - 截图默认写到 `<项目根>/.ticktoon/shots`，命令行导出默认写到 `<项目根>/.ticktoon/exports`。
-- `npx ticktoon` 在项目内只报告状态；项目外提示指定项目名或 `--here`。
+- 对已有项目执行 `npx ticktoon init` 会刷新 `ticktoon.resources.d.ts` 等生成物，但不会覆盖已编写的 film/config。
+- 同一时刻只有一个 active 项目工作台；打开另一个项目会停止旧编辑器服务。第一次 `shot` / `sheet` 没有 live workbench 时会自动后台启动并保留，后续截图和 `render` 复用热页面；`render` 自身不会主动创建。也可以显式运行 `workbench [dir]`（前台）或 `--detach`；`close` 停止当前 workbench 和浏览器，并清理失效状态。`feedback` 只读写圈注文件。命令依次使用显式 `--project`、当前目录项目、当前 active workbench。3.0 提升为 `latest` 前，在父目录运行的 npx 命令要保留 `@next`；进入已安装依赖的项目后，`npx ticktoon` 会使用本地 3.x。
 - `narration.txt` 一行一句旁白/字幕。`npm run voice -- --write` 用内置的 Node Edge TTS 客户端（仅依赖 `ws`）生成 `assets/narration/`，并替换 `timeline.json` 里的旁白和 cues。Edge 返回真实词边界，词内字符均分。默认项目已经带一份旁白，这一步是可选的。
 
 项目模式的资源、音频和字幕配置见第 5、6 节。
@@ -120,6 +122,8 @@ function tick(frame) {
 - 入口和本地模块使用 `.ts`；
 - `*.d.ts` 只用于声明，不参与打包；
 - `.js/.mjs/.mts/.cjs` 源码或 import 会被编译器拒绝，并给出改名修复。
+
+对于较长的影片，`film.ts` 只作为组合根，纯工具和绘制组件拆到 `lib/`、`components/`。模块只是代码组织，不是 scene：不要让每个文件拥有独立播放头、累计进度或生命周期；把 `api` 或所需参数传给绘制函数，所有时间仍由 frame 推导。
 
 ### 随机数
 
@@ -213,7 +217,7 @@ api.model('assets/city.glb', {
 });
 ```
 
-`api.model` 负责取数、GLB 解析、默认 layer、动画、transform、绘制和整组释放。模型路径使用项目相对路径；编译器会检查字面量路径是否存在，缺失时报 `FILM_MODEL_MISSING`。内部的 `AssetStream` 不暴露给作者 `api`。
+`api.model` 负责取数、GLB 解析、默认 layer、动画、transform、绘制和整组释放。与 image/data/video/font 资源不同，模型**不需要**在 `resources` 里声明，也不使用逻辑资源名，直接传 `assets/...` 字面量路径即可；编译器会检查文件是否存在，缺失时报 `FILM_MODEL_MISSING`。推荐使用自包含的 `.glb`。`ModelOptions` 包含 `rect`、`fov`、`camera`、`position`、`rotation`、`scale`、`animation`、`start`、`offset`、`speed`、`loop`；`animation` 接受 clip 名称或序号。内部的 `AssetStream` 不暴露给作者 `api`。
 
 ## 6. 音频与时间轴
 
@@ -279,7 +283,22 @@ await stream.pipeTo(writable);
 
 ## 8. 多文件编译与 QA
 
-`compileFilm()` 是 Node 专用入口：
+新项目只提供一个日常检查入口：
+
+```bash
+npm run check
+```
+
+它依次执行 `tsc --noEmit` 和 `ticktoon compile`。后者递归收集所有本地 `.ts` 模块，执行与 `shot` / `render` 相同的合成流程，但不启动 Chrome。它比渲染一帧便宜，并能发现 TypeScript 不会检查的编译器诊断。
+
+CI 或自定义工具可以直接使用底层 CLI：
+
+```bash
+npx ticktoon compile
+npx ticktoon compile --out .ticktoon/film.js  # 高级用法：同时写出 film.js.map
+```
+
+自定义宿主可以使用更底层的 Node 专用 `compileFilm()`：
 
 ```ts
 import { compileFilm, locateFilmError } from 'ticktoon/compiler';
@@ -322,7 +341,7 @@ stage.draw(ctx);
 
 ## 10. 已知限制
 
-- 工作台是前台进程；后台常驻和多项目隔离尚未实现。
+- 同一时刻只支持一个 active 工作台项目；不提供多项目并发编辑隔离。
 - 代码合成的 PCM 不保证任意 seek；文件音频支持 seek。
 - 页面内导出优先用 File System Access API 流式写盘；不支持时回退为内存 Blob。长片导出仍需要分块写盘。
 - SRT/VTT 解析由上游工具负责，不属于引擎。

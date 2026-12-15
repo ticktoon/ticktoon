@@ -52,8 +52,7 @@
     "dist",
     "docs",
     "workbench",
-    "templates/scripts/voice.mjs",
-    "templates/scripts/edge-tts.mjs",
+    "templates/project",
     "assets/demo-narration"
   ],
   "bin": {

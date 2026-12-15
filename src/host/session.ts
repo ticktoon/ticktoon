@@ -353,7 +353,7 @@ export class HostSession {
 
     let connection: CdpConnection | null = null;
     try {
-      const browser = await ensureBrowser({ url, headless: options.headless ?? false });
+      const browser = await ensureBrowser({ url, ...(options.headless !== undefined ? { headless: options.headless } : {}) });
       const targets = await listTargets(browser.port);
       const pages = targets.filter((target) => target.type === 'page' && target.webSocketDebuggerUrl);
       const first = pages[0];

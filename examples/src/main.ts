@@ -227,7 +227,7 @@ exportButton.addEventListener('click', async () => {
 setPlaying(false);
 void paint();
 
-// Host automation hook: `ticktoon export` calls this instead of the Save dialog.
+// Host automation hook: `ticktoon render` calls this instead of the Save dialog.
 const hostBridge = window as typeof window & {
   __ticktoonExport?: (options?: { onProgress?: (progress: number) => void }) => Promise<ReadableStream<Uint8Array>>;
 };

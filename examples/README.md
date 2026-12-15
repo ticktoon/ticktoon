@@ -28,7 +28,7 @@ The dependency block can be edited manually as follows (JSONC comment shown for 
 ```jsonc
 "dependencies": {
   "ticktoon": "file:..",          // local engine
-  // "ticktoon": "3.0.0-beta.1"  // published npm prerelease
+  // "ticktoon": "3.0.0-beta.4"  // published npm prerelease
 }
 ```
 
