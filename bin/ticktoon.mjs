@@ -11,7 +11,7 @@ import { watch } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
-import { browserStatus, clearWorkbenchState, ensureBrowser, findProject, initProject, openSession, readProjectConfig, shutdownBrowser, writeWorkbenchState } from '../dist/host/index.js';
+import { browserStatus, clearResolvedAnnotations, clearWorkbenchState, deleteAnnotation, ensureBrowser, findProject, initProject, openSession, readAnnotations, readProjectConfig, shutdownBrowser, updateAnnotation, writeWorkbenchState } from '../dist/host/index.js';
 
 function parseArgs(argv) {
   const flags = {};
@@ -66,6 +66,7 @@ function printUsage() {
     '  shot   <时间...>       截若干帧为 PNG，输出到 .ticktoon/shots',
     '  sheet  <时间...>       截若干帧并拼一张联系表（--columns=3）',
     '  render [--out=a.mp4]   渲染整片并写 MP4',
+    '  feedback [--json]      列出未处理圈注；resolve/dismiss/delete <id>',
     '  status                 查看宿主浏览器状态',
     '  close                  关闭宿主浏览器',
     '  reap                   清理已失效的状态记录',
@@ -103,7 +104,7 @@ function printAccessCard(dir, film) {
 
 const KNOWN_COMMANDS = new Set([
   'init', 'workbench', 'shot', 'sheet', 'render', 'export',
-  'open', 'reload', 'status', 'close', 'reap', 'help', '--help', '-h',
+  'feedback', 'open', 'reload', 'status', 'close', 'reap', 'help', '--help', '-h',
 ]);
 
 /** Project directory for the current working directory, if any. */
@@ -336,6 +337,53 @@ async function main() {
         process.stdout.write('页面已重新加载\n');
       } finally {
         session.close();
+      }
+      return;
+    }
+
+    case 'feedback': {
+      const dir = await currentProject();
+      if (!dir) throw new Error('当前目录不是 ticktoon 项目');
+      const action = positional[0] ?? null;
+      const id = positional[1] ?? null;
+      if (action === 'resolve' || action === 'dismiss') {
+        if (!id) throw new Error(`用法：ticktoon feedback ${action} <id>`);
+        await updateAnnotation(dir, id, { status: action === 'resolve' ? 'resolved' : 'dismissed' });
+        process.stdout.write(`${action === 'resolve' ? '已解决' : '已忽略'}：${id}\n`);
+        return;
+      }
+      if (action === 'delete') {
+        if (!id) throw new Error('用法：ticktoon feedback delete <id>');
+        const deleted = await deleteAnnotation(dir, id);
+        process.stdout.write(deleted ? `已删除：${id}\n` : `找不到圈注：${id}\n`);
+        return;
+      }
+      if (action === 'clear') {
+        if (flags.resolved !== true) throw new Error('用法：ticktoon feedback clear --resolved');
+        const count = await clearResolvedAnnotations(dir);
+        process.stdout.write(`已清理 ${count} 条已解决圈注\n`);
+        return;
+      }
+      if (action) throw new Error(`未知 feedback 操作：${action}`);
+
+      const store = await readAnnotations(dir);
+      const items = flags.all === true ? store.items : store.items.filter((item) => item.status === 'open');
+      const enriched = items.map((item) => ({
+        ...item,
+        snapshotPath: path.join(dir, '.ticktoon', item.snapshot),
+      }));
+      if (flags.json === true) {
+        process.stdout.write(`${JSON.stringify({ items: enriched }, null, 2)}\n`);
+        return;
+      }
+      if (!items.length) {
+        process.stdout.write('没有未处理圈注。\n');
+        return;
+      }
+      for (const item of enriched) {
+        process.stdout.write(`[${item.status}] ${item.id}  t=${item.time.toFixed(2)}s frame=${item.frame}\n`);
+        if (item.text) process.stdout.write(`  ${item.text}\n`);
+        process.stdout.write(`  截图 ${item.snapshotPath}\n`);
       }
       return;
     }

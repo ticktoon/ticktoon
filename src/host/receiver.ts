@@ -17,12 +17,22 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import path from 'node:path';
+import {
+  annotationImagePath,
+  clearResolvedAnnotations,
+  createAnnotation,
+  deleteAnnotation,
+  readAnnotations,
+  updateAnnotation,
+} from './annotations.js';
 
 export interface HostServerOptions {
   /** Directory holding `code-page.html` and its bundle, usually the package's `dist`. */
   staticRoot?: string;
   /** Project assets directory served at `/assets/*`. */
   assetRoot?: string;
+  /** Project root used to read and write `.ticktoon` annotations. */
+  projectRoot?: string;
   /** Produces the film the page should render; called on each `/film` request. */
   getFilm?: (baseUrl: string) => Promise<{ film?: unknown; error?: string }>;
 }
@@ -74,6 +84,30 @@ function mimeOf(file: string): string {
   return MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
 }
 
+function readJsonBody(request: import('node:http').IncomingMessage, limit: number): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    request.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(new Error(`请求体超过 ${Math.round(limit / 1024 / 1024)}MB`));
+        request.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    request.on('error', reject);
+    request.on('end', () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch (error) {
+        reject(new Error(`请求体不是合法 JSON：${error instanceof Error ? error.message : String(error)}`));
+      }
+    });
+  });
+}
+
 /** Resolves `relative` under `root`, refusing anything that escapes it. */
 function within(root: string, relative: string): string | null {
   // URL paths arrive with a leading slash; on Windows path.resolve would treat
@@ -95,7 +129,7 @@ function isLoopbackHost(value: string | undefined): boolean {
 }
 
 export async function startFrameReceiver(options: HostServerOptions = {}): Promise<HostReceiver> {
-  const { staticRoot, assetRoot, getFilm } = options;
+  const { staticRoot, assetRoot, projectRoot, getFilm } = options;
   const pendingFrames = new Map<string, PendingEntry>();
   const pendingFiles = new Map<string, FileEntry>();
   let baseUrl = '';
@@ -182,6 +216,31 @@ export async function startFrameReceiver(options: HostServerOptions = {}): Promi
             return;
           }
 
+          if (url.pathname === '/annotations') {
+            if (!projectRoot) {
+              send(response, 404, 'this session serves no annotations');
+              return;
+            }
+            const store = await readAnnotations(projectRoot);
+            send(response, 200, JSON.stringify(store), 'application/json; charset=utf-8');
+            return;
+          }
+
+          if (url.pathname.startsWith('/annotations/')) {
+            if (!projectRoot) {
+              send(response, 404, 'this session serves no annotations');
+              return;
+            }
+            const name = decodeURIComponent(url.pathname.slice('/annotations/'.length));
+            const file = annotationImagePath(projectRoot, name);
+            if (!file) {
+              send(response, 403, 'forbidden');
+              return;
+            }
+            await serveFile(response, file, method);
+            return;
+          }
+
           if (url.pathname.startsWith('/assets/')) {
             if (!assetRoot) {
               send(response, 404, 'this session serves no assets');
@@ -209,6 +268,47 @@ export async function startFrameReceiver(options: HostServerOptions = {}): Promi
           await serveFile(response, file, method);
         } catch (error) {
           send(response, 500, error instanceof Error ? error.message : String(error));
+        }
+      })();
+      return;
+    }
+
+    if (request.method === 'POST' && url.pathname === '/annotations') {
+      if (!projectRoot) {
+        send(response, 404, 'this session serves no annotations');
+        return;
+      }
+      void (async () => {
+        try {
+          const payload = await readJsonBody(request, 16 * 1024 * 1024) as Record<string, unknown>;
+          const action = payload.action;
+          if (action === 'create') {
+            await createAnnotation(projectRoot, {
+              time: payload.time as number,
+              frame: payload.frame as number,
+              ...(payload.text !== undefined ? { text: payload.text as string } : {}),
+              strokes: payload.strokes,
+              image: payload.image as string,
+            });
+          } else if (action === 'update') {
+            await updateAnnotation(projectRoot, String(payload.id ?? ''), {
+              ...(payload.status !== undefined ? { status: payload.status as never } : {}),
+              ...(payload.text !== undefined ? { text: payload.text as string } : {}),
+            });
+          } else if (action === 'delete') {
+            await deleteAnnotation(projectRoot, String(payload.id ?? ''));
+          } else if (action === 'clearResolved') {
+            await clearResolvedAnnotations(projectRoot);
+          } else {
+            throw new Error(`未知圈注操作：${String(action)}`);
+          }
+          const store = await readAnnotations(projectRoot);
+          send(response, 200, JSON.stringify({ ok: true, store }), 'application/json; charset=utf-8');
+        } catch (error) {
+          send(response, 400, JSON.stringify({
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          }), 'application/json; charset=utf-8');
         }
       })();
       return;

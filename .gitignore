@@ -22,5 +22,8 @@ dist
 
 # Local working notes
 notes/
+
+# Local test projects
+playground/
 workbench/
 .claude/

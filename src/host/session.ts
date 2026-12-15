@@ -341,6 +341,7 @@ export class HostSession {
         receiver = await startFrameReceiver({
           staticRoot: packageDistDir(import.meta.url),
           assetRoot: path.join(project, 'assets'),
+          projectRoot: project,
           getFilm: (base) => buildFilmPayload(project, base),
         });
         url = `${receiver.url}/code-page.html`;

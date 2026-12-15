@@ -34,9 +34,12 @@ New projects need their own folder. `--here` is required to initialize the curre
 
 ### Workbench
 
-`npx ticktoon workbench` opens one project workbench:
+`npx ticktoon workbench` opens the project workbench in a **normal browser tab**:
 
 - play, pause, frame step, seek, frame/time readout;
+- audio and cue timeline markers, with click-to-seek;
+- save the current frame and export MP4 from the page;
+- freehand frame annotations with a note, written to `.ticktoon/annotations.json` for the agent;
 - live updates after edits;
 - file audio and procedural PCM playback;
 - compile failures keep the last good frame, playback position, and full diagnostics on screen;
@@ -121,7 +124,7 @@ api.model('assets/city.glb');      // managed GLB component
 
 - Code-synthesized PCM triggered inside `tick()` is ordered correctly during playback, but arbitrary seek may miss earlier triggers. File audio from `timeline.json` is seek-safe.
 - The workbench is foreground-only; background daemonization and multi-project isolation are not implemented.
-- Long exports currently buffer the full MP4 in page memory before posting it to disk.
+- Page export prefers the File System Access API and streams to disk; when unavailable it falls back to an in-memory Blob. Long exports still need chunked writing.
 - SRT/VTT subtitle parsing is not part of the engine; upstream tools should convert to `timeline.cues`.
 - Advanced 3D interop (managed render targets, depth interleaving, layered debugging) is not implemented.
 - Real-world GLB coverage beyond the bundled showcase is still limited.

@@ -51,7 +51,10 @@
     "bin",
     "dist",
     "docs",
-    "workbench"
+    "workbench",
+    "templates/scripts/voice.mjs",
+    "templates/scripts/edge-tts.mjs",
+    "assets/demo-narration"
   ],
   "bin": {
     "ticktoon": "bin/ticktoon.mjs"
@@ -61,6 +64,10 @@
   },
   "scripts": {
     "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.json && node scripts/build-browser.mjs",
+    "dev": "node scripts/dev-all.mjs",
+    "dev:watch": "node scripts/dev.mjs",
+    "dev:workbench": "node scripts/build-browser.mjs --watch",
+    "playground": "node scripts/playground.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.workbench.json",
     "smoke": "node scripts/smoke.mjs && node scripts/compiler-smoke.mjs && node scripts/host-smoke.mjs",
     "prepublishOnly": "npm run build",

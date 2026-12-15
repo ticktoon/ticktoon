@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { buildFilmPayload } from '../dist/host/project.js';
+import {
+  clearResolvedAnnotations,
+  createAnnotation,
+  deleteAnnotation,
+  readAnnotations,
+  updateAnnotation,
+} from '../dist/host/annotations.js';
 
 const dir = await mkdtemp(path.join(tmpdir(), 'ticktoon-host-smoke-'));
 const base = 'http://127.0.0.1:4000';
@@ -73,7 +80,34 @@ try {
   const outside = await buildFilmPayload(dir, base);
   assert.ok(outside.error && outside.error.includes('assets/'), 'resources outside assets/ must be rejected');
 
-  console.log('host smoke ok: timeline, model assets, asset-root boundary');
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=';
+  const first = await createAnnotation(dir, {
+    time: 1.25,
+    frame: 38,
+    text: '标题太靠左',
+    strokes: [{ points: [{ x: 0.1, y: 0.2 }, { x: 0.3, y: 0.3 }], color: '#ff5a5f', width: 0.004 }],
+    image: png,
+  });
+  const created = await readAnnotations(dir);
+  assert.equal(created.items[0]?.id, first.id);
+  assert.equal(created.items[0]?.status, 'open');
+  assert.ok((await readFile(path.join(dir, '.ticktoon', first.snapshot))).length > 0);
+
+  await updateAnnotation(dir, first.id, { status: 'resolved' });
+  assert.equal((await readAnnotations(dir)).items[0]?.status, 'resolved');
+  assert.equal(await clearResolvedAnnotations(dir), 1);
+  assert.equal((await readAnnotations(dir)).items.length, 0);
+
+  const second = await createAnnotation(dir, {
+    time: 2,
+    frame: 60,
+    strokes: [{ points: [{ x: 0.5, y: 0.5 }], color: '#ff5a5f', width: 0.004 }],
+    image: png,
+  });
+  assert.equal(await deleteAnnotation(dir, second.id), true);
+  assert.equal((await readAnnotations(dir)).items.length, 0);
+
+  console.log('host smoke ok: timeline, model assets, asset-root boundary, annotations');
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

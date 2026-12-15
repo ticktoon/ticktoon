@@ -34,9 +34,12 @@ my-film/
 
 ### 工作台
 
-`npx ticktoon workbench` 打开一个项目工作台：
+`npx ticktoon workbench` 在宿主浏览器的**普通标签页**中打开项目工作台：
 
 - 播放、暂停、逐帧、seek、帧号/时间；
+- 音频与字幕时间轴标记，点击轨道直接 seek；
+- 页面内保存当前帧、导出 MP4；
+- 画笔圈注、描述和截图，写入 `.ticktoon/annotations.json`，供 Agent 读取；
 - 改源码后原地更新；
 - 文件音频和程序化 PCM 试听；
 - 编译失败保留上一帧、播放位置和完整诊断；
@@ -121,7 +124,7 @@ api.model('assets/city.glb');      // 一行式受管 GLB
 
 - `tick()` 内触发的程序化 PCM 顺序播放正确，但任意 seek 可能漏掉更早的触发；`timeline.json` 的文件音频支持 seek。
 - 工作台当前只支持前台运行；后台常驻和多项目隔离尚未实现。
-- 长片导出当前会把整段 MP4 收进页面内存再回写磁盘。
+- 页面内导出优先使用 File System Access API 流式写盘；不支持时回退为页面内存中的 Blob。长片导出仍需要分块写盘。
 - SRT/VTT 字幕解析不在引擎内，应由上游工具转换成 `timeline.cues`。
 - 高级 3D 能力（受管 render target、深度交错、分层调试）尚未实现。
 - 真实 GLB 的覆盖仍以示例资产为主。

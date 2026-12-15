@@ -32,7 +32,10 @@ my-film/
   film.ts
   ticktoon.json
   timeline.json
+  narration.txt
   assets/
+  scripts/voice.mjs
+  scripts/edge-tts.mjs
   tsconfig.json
   AGENTS.md
 ```
@@ -43,15 +46,34 @@ cd my-film
 npx ticktoon workbench
 npx ticktoon shot 1.2 4.6
 npx ticktoon render --out out/film.mp4
+npm run voice -- --write
 ```
 
 - No bundler, dev server, hand-written page, or page contract.
 - A new project gets its own folder. Initializing the current directory requires explicit `--here`.
-- The workbench is a foreground process for playback, pause, frame step, seek, and live updates.
-- Shots default to `<project>/.ticktoon/shots`; exports default to `<project>/.ticktoon/exports`.
+- The workbench opens in a normal browser tab and provides playback, pause, frame step, seek, and an overview / audio / captions / annotations sidebar, with live updates.
+- The page can save the current frame and export MP4 directly; CLI `shot` / `render` remain the agent and automation interface.
+- Shots default to `<project>/.ticktoon/shots`; CLI exports default to `<project>/.ticktoon/exports`.
 - `npx ticktoon` only reports project status; outside a project it asks for a project name or `--here`.
+- `narration.txt` holds one caption per line. `npm run voice -- --write` uses the built-in Node Edge TTS client (only the `ws` transport dependency) to synthesize `assets/narration/` and replace narration audio plus cues in `timeline.json`. Edge returns real word boundaries; characters inside each word are distributed evenly. The generated project ships a narration track, so this step is optional.
 
 See sections 5 and 6 for project resources, audio, and cues.
+
+### Frame annotations
+
+The workbench can pause on a frame, let the user draw freehand notes, and save a description:
+
+```text
+.ticktoon/annotations.json
+.ticktoon/annotations/<id>.png
+```
+
+- Each annotation stores time, frame, text, normalized stroke coordinates, and a composite snapshot;
+- status is `open`, `resolved`, or `dismissed`;
+- the agent reads open items with `npx ticktoon feedback --json` and the snapshot path;
+- after fixing, run `npx ticktoon feedback resolve <id>` instead of deleting `annotations.json`.
+
+Annotations are a feedback layer, not an editor: they do not move elements or change code automatically.
 
 ### Direct browser integration
 
@@ -302,7 +324,7 @@ stage.draw(ctx);
 
 - The workbench is foreground-only; background daemonization and multi-project isolation are not implemented.
 - Code-synthesized PCM does not guarantee arbitrary seek; file audio is seek-safe.
-- Long exports currently buffer the full MP4 in page memory before writing it to disk.
+- Page export prefers the File System Access API and streams to disk; when unavailable it falls back to an in-memory Blob. Long exports still need chunked writing.
 - SRT/VTT parsing belongs to upstream tools, not the engine.
 - Advanced 3D interop (managed render targets, depth interleaving, layered debugging) is not implemented.
 

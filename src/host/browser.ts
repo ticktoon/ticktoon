@@ -146,7 +146,10 @@ function buildArgs(profileDir: string, headless: boolean, url: string | undefine
     args.push('--use-angle=swiftshader', '--enable-unsafe-swiftshader');
     args.push(url ?? 'about:blank');
   } else if (url) {
-    args.push(`--app=${url}`);
+    // Open a normal tab: the workbench is a browser product, not a chromeless
+    // app window. A normal tab also has the File System Access API available
+    // for page-side export.
+    args.push(url);
   } else {
     args.push('about:blank');
   }

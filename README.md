@@ -45,6 +45,10 @@ Node 22+ and Chrome. A film is one function — `export function tick(frame)` �
 brings its own render page and loopback server, so there is no bundler, dev server or page
 convention to set up. `AGENTS.md` is the contract an agent reads before writing the film.
 
+The workbench opens in a normal browser tab with playback, audio/cue timelines, frame annotations,
+frame capture, and MP4 export. CLI `shot` / `sheet` / `render` / `feedback` remain the agent and
+automation interface.
+
 ## What you can build with it
 
 **A frame is a canvas drawn by a function of absolute time.** A film factory is evaluated once, then `tick(frame)` paints each frame onto the same canvas and returns. Helper functions can split the code by layer or behavior, but they share one global `api.t`; there are no scene-local clocks or setup/dispose lifecycles.
@@ -74,6 +78,7 @@ convention to set up. `AGENTS.md` is the contract an agent reads before writing 
 - **3.0 release notes:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/release-3.0.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/release-3.0.zh-CN.md)
 - **Engine usage and installation:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.zh-CN.md)
 - **Internals and resource model:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/internals.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/internals.zh-CN.md)
+- **Local engine and workbench development:** [CONTRIBUTING.md](CONTRIBUTING.md)
 - **Protocol types:** [`src/protocol.ts`](src/protocol.ts) (source; `dist/protocol.d.ts` in the npm package)
 - **Multi-file compiler and source-map diagnostics:** `ticktoon/compiler`
 

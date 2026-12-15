@@ -32,7 +32,10 @@ my-film/
   film.ts
   ticktoon.json
   timeline.json
+  narration.txt
   assets/
+  scripts/voice.mjs
+  scripts/edge-tts.mjs
   tsconfig.json
   AGENTS.md
 ```
@@ -43,15 +46,34 @@ cd my-film
 npx ticktoon workbench
 npx ticktoon shot 1.2 4.6
 npx ticktoon render --out out/film.mp4
+npm run voice -- --write
 ```
 
 - 不需要 bundler、dev server 或手写页面。
 - 新项目必须建独立文件夹；当前目录初始化必须显式 `--here`。
-- 工作台是前台进程，负责播放、暂停、逐帧、seek 和源码变化后的原地更新。
-- 截图默认写到 `<项目根>/.ticktoon/shots`，导出默认写到 `<项目根>/.ticktoon/exports`。
+- 工作台在宿主浏览器的普通标签页中打开，负责播放、暂停、逐帧、seek，以及概览 / 音频 / 字幕 / 圈注侧栏，源码变化后原地更新。
+- 页面内可以直接保存当前帧、导出 MP4；命令行 `shot` / `render` 仍然用于 Agent 和自动化。
+- 截图默认写到 `<项目根>/.ticktoon/shots`，命令行导出默认写到 `<项目根>/.ticktoon/exports`。
 - `npx ticktoon` 在项目内只报告状态；项目外提示指定项目名或 `--here`。
+- `narration.txt` 一行一句旁白/字幕。`npm run voice -- --write` 用内置的 Node Edge TTS 客户端（仅依赖 `ws`）生成 `assets/narration/`，并替换 `timeline.json` 里的旁白和 cues。Edge 返回真实词边界，词内字符均分。默认项目已经带一份旁白，这一步是可选的。
 
 项目模式的资源、音频和字幕配置见第 5、6 节。
+
+### 圈注反馈
+
+工作台可以暂停在某一帧，用画笔圈出问题并写一句描述。保存后：
+
+```text
+.ticktoon/annotations.json
+.ticktoon/annotations/<id>.png
+```
+
+- 每条圈注包含时间、帧号、描述、归一化笔迹坐标和合成截图；
+- 状态为 `open` / `resolved` / `dismissed`；
+- Agent 用 `npx ticktoon feedback --json` 读取未处理项和截图路径；
+- 处理完用 `npx ticktoon feedback resolve <id>`，不要删除 `annotations.json`。
+
+圈注不是编辑器：不能拖动画面元素，也不会自动改代码。
 
 ### 直接浏览器集成
 
@@ -302,7 +324,7 @@ stage.draw(ctx);
 
 - 工作台是前台进程；后台常驻和多项目隔离尚未实现。
 - 代码合成的 PCM 不保证任意 seek；文件音频支持 seek。
-- 长片导出当前会把整段 MP4 收进页面内存再回写磁盘。
+- 页面内导出优先用 File System Access API 流式写盘；不支持时回退为内存 Blob。长片导出仍需要分块写盘。
 - SRT/VTT 解析由上游工具负责，不属于引擎。
 - 高级 3D interop（受管 render target、深度交错、分层调试）尚未实现。
 
