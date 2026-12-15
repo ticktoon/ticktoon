@@ -209,7 +209,7 @@ async function main() {
   // A leading non-flag token is a known command, or the name of a new project.
   const isFlag = Boolean(rawCommand && rawCommand.startsWith('-'));
   const isHelp = rawCommand === '--help' || rawCommand === '-h';
-  let command = 'init';
+  let command = isHelp ? 'help' : 'init';
   let implicitProject = null;
   if (!isHelp && rawCommand && !isFlag) {
     if (KNOWN_COMMANDS.has(rawCommand)) command = rawCommand;
