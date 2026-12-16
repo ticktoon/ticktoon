@@ -36,20 +36,19 @@ Ticktoon 适合用代码创作视频，也适合需要逐帧控制画面、让�
 ## 快速开始
 
 ```bash
-npx ticktoon@next init my-film
-npx ticktoon@next workbench ./my-film        # 播放、跳转、逐帧查看、主动刷新
+npx ticktoon@next init my-film --open        # 创建项目并打开编辑器
 npx ticktoon@next shot 1.2 4.6 --project ./my-film
 npx ticktoon@next render --project ./my-film # 导出 MP4
 ```
 
-`init [dir]` 默认初始化当前目录；`workbench [dir]` 接受项目路径，`shot` / `sheet` / `render` /
+`init [dir]` 默认初始化当前目录并使用小型 `starter` 模板；加 `--template intro` 可使用更完整的项目宣传片骨架。`workbench [dir]` 接受项目路径，`shot` / `sheet` / `render` /
 `feedback` 接受 `--project <dir>`。上面的命令停留在父目录，因此保留 `@next`，避免 npx 解析到
 2.x 的 `latest`；执行 `cd my-film` 后，项目本地安装的 3.x 会让 `npx ticktoon` 使用正确版本，
 路径参数也可以省略。
 
 需要 Node 22+ 和 Chrome。一部影片就是一个函数 —— `export function tick(frame)`；CLI 自带渲染页面和本地回环服务，无需配置 bundler、开发服务器或页面入口约定。`AGENTS.md` 是 agent 在编写影片前阅读的创作契约。
 
-`workbench` 提供播放、时间轴、圈注、截帧和导出。第一次执行 `shot` / `sheet` 时，如果 workbench 没运行，Ticktoon 会自动后台启动并保留它，让后续截图和 `render` 复用热页面、本地服务与编译结果；通常不需要手动启动。`render` 只复用已有 workbench，不会主动创建常驻进程；`feedback` 只读写圈注文件，不需要浏览器。人要审片时也可以显式运行 `npx ticktoon workbench` 或加 `--detach`。`npx ticktoon close` 会停止当前项目的 workbench 并关闭浏览器。
+`workbench` 提供播放、时间轴、圈注、截帧和导出。第一次执行 `shot` / `sheet` 时，如果 workbench 没运行，Ticktoon 会自动后台启动并保留它，让后续截图和 `render` 复用热页面、本地服务与编译结果；通常不需要手动启动。`render` 只复用已有 workbench，不会主动创建常驻进程；`feedback` 只读写圈注文件，不需要浏览器。人要审片时也可以显式运行 `npx ticktoon workbench` 或加 `--detach`。`npx ticktoon close` 会停止当前 active workbench 并关闭浏览器。
 
 ### 用于 Agent 平台
 

@@ -39,7 +39,7 @@ src/
 workbench/                 project workbench page and build entry
 homepage/                  static product site and demo media
 showcases/                 runnable showcase films
-template/                  files copied by `ticktoon init`
+templates/                 shared scaffold + starter/intro overlays
 ```
 
 ## 3. Execution

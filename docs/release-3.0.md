@@ -1,6 +1,6 @@
 # Ticktoon 3.0 release notes
 
-**Status:** `3.0.0-beta.4`, prerelease on the npm `next` tag. Protocol version `3.0`. `latest` remains the 2.x line until 3.0 is promoted.
+**Status:** `3.0.0-beta.5`, prerelease on the npm `next` tag. Protocol version `3.0`. `latest` remains the 2.x line until 3.0 is promoted.
 
 **Audience:** anyone evaluating 3.0 or upgrading from 2.x. This is a changelog, not an authoring or API reference — see the generated `AGENTS.md` for film authoring and [Engine Usage](engine.md) for API details.
 

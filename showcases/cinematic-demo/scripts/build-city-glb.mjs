@@ -1,4 +1,4 @@
-// Builds templates/demo/assets/city.glb: a sparse virtual night city for the
+// Builds showcases/cinematic-demo/assets/city.glb: a sparse virtual night city for the
 // opener. The look is baked into vertex colors (unlit material), so the film
 // only has to load the model and move the camera.
 //

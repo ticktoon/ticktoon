@@ -653,7 +653,7 @@ function resolveRelative(specifier: string, importer: string, files: Map<string,
   const base = path.dirname(importer);
   const candidate = normalizeId(path.join(base, specifier));
   // Bare specifiers are tried with each extension in turn, so an author can
-  // write './lib/ease' or './lib/ease.ts' and get the same module.
+  // write './scenes/scene1' or './scenes/scene1.ts' and get the same module.
   const variants = [
     candidate,
     `${candidate}.ts`,

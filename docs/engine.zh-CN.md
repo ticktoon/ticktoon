@@ -2,7 +2,7 @@
 
 [English](engine.md) | **简体中文**
 
-**读者：** 想把 Ticktoon 集成进自有浏览器应用、或需要 Player / 导出 / 编译器 API 的开发者。如果你只是用 CLI 写影片，请读项目生成的 `AGENTS.md`；它的源文件是 [`template/AGENTS.md`](../template/AGENTS.md)，也是面向 Agent 的唯一创作指南。本文侧重嵌入和宿主集成，普通影片创作不必读。
+**读者：** 想把 Ticktoon 集成进自有浏览器应用、或需要 Player / 导出 / 编译器 API 的开发者。如果你只是用 CLI 写影片，请读项目生成的 `AGENTS.md`；它的源文件是 [`templates/shared/AGENTS.md`](../templates/shared/AGENTS.md)，也是面向 Agent 的唯一创作指南。本文侧重嵌入和宿主集成，普通影片创作不必读。
 
 本文是 Ticktoon 3.0 的使用说明。协议字段以 [`dist/protocol.d.ts`](../dist/protocol.d.ts) 为准；内部结构和缓存模型见[设计与实现](internals.zh-CN.md)；版本变化见 [3.0 更新说明](release-3.0.zh-CN.md)。
 
@@ -51,13 +51,13 @@ npm run voice -- --write
 ```
 
 - 不需要 bundler、dev server 或手写页面。
-- `init [dir]` 默认初始化当前目录；非空且不是 Ticktoon 项目的目录会被拒绝。起始文件位于顶层 `template/`；电影感案例放在 `showcases/`，不属于 init 模板。
+- `init [dir]` 默认初始化当前目录；非空且不是 Ticktoon 项目的目录会被拒绝。加 `--open` 会在初始化后后台启动 workbench 并打开编辑器。模板位于 `templates/`：`shared/` 存放 AGENTS、配置和脚本，`starter/`（默认）与 `intro/` 提供影片覆盖层；电影感案例放在 `showcases/`，不属于 init 模板。
 - 工作台在宿主浏览器的普通标签页中打开，负责播放、暂停、逐帧、seek，以及概览 / 音频 / 字幕 / 圈注侧栏。没有文件 watcher；改完代码运行 `npx ticktoon reload`，或让 `shot` / `render` 自动重新编译。
 - 页面内可以直接保存当前帧、导出 MP4；命令行 `shot` / `render` 仍然用于 Agent 和自动化。
-- 截图默认写到 `<项目根>/.ticktoon/shots`，命令行导出默认写到 `<项目根>/.ticktoon/exports`。
+- 截图默认写到 `<项目根>/.ticktoon/shots`，命令行导出默认写到 `<项目根>/.ticktoon/exports`。`sheet --evenly 5` 可按片长自动取 5 帧，也可以显式传入时间点。
 - 对已有项目执行 `npx ticktoon init` 会刷新 `ticktoon.resources.d.ts` 等生成物，但不会覆盖已编写的 film/config。
 - 同一时刻只有一个 active 项目工作台；打开另一个项目会停止旧编辑器服务。第一次 `shot` / `sheet` 没有 live workbench 时会自动后台启动并保留，后续截图和 `render` 复用热页面；`render` 自身不会主动创建。也可以显式运行 `workbench [dir]`（前台）或 `--detach`；`close` 停止当前 workbench 和浏览器，并清理失效状态。`feedback` 只读写圈注文件。命令依次使用显式 `--project`、当前目录项目、当前 active workbench。3.0 提升为 `latest` 前，在父目录运行的 npx 命令要保留 `@next`；进入已安装依赖的项目后，`npx ticktoon` 会使用本地 3.x。
-- `narration.txt` 一行一句旁白/字幕。`npm run voice -- --write` 用内置的 Node Edge TTS 客户端（仅依赖 `ws`）生成 `assets/narration/`，并替换 `timeline.json` 里的旁白和 cues。Edge 返回真实词边界，词内字符均分。默认项目已经带一份旁白，这一步是可选的。
+- `narration.txt` 一行一句旁白/字幕。`npm run voice -- --write` 用内置的 Node Edge TTS 客户端（仅依赖 `ws`）生成 `assets/audio/narration/`，并替换 `timeline.json` 里的旁白和 cues。Edge 返回真实词边界，词内字符均分。`intro` 模板自带旁白；精简的 `starter` 模板音频为空，是否生成旁白由项目决定。
 
 项目模式的资源、音频和字幕配置见第 5、6 节。
 
@@ -123,7 +123,7 @@ function tick(frame) {
 - `*.d.ts` 只用于声明，不参与打包；
 - `.js/.mjs/.mts/.cjs` 源码或 import 会被编译器拒绝，并给出改名修复。
 
-对于较长的影片，`film.ts` 只作为组合根，纯工具和绘制组件拆到 `lib/`、`components/`。模块只是代码组织，不是 scene：不要让每个文件拥有独立播放头、累计进度或生命周期；把 `api` 或所需参数传给绘制函数，所有时间仍由 frame 推导。
+项目使用 `film.ts` 加 `scenes/scene1.ts`、`scene2.ts` 的结构。编译器把它们合成同一个 film，共享同一份 `ctx` / `api` / `audio`；场景只是普通绘制函数，不是运行时 Scene 对象、独立时钟或生命周期所有者。只有多个场景真正复用时才提取普通共享模块。完整创作规则见 [`templates/shared/AGENTS.md`](../templates/shared/AGENTS.md)。
 
 ### 随机数
 

@@ -11,10 +11,10 @@ import { mkdir, open, readdir, readFile, stat, writeFile } from 'node:fs/promise
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { browserStatus, buildFilmPayload, clearActiveWorkbench, clearResolvedAnnotations, clearWorkbenchState, deleteAnnotation, ensureBrowser, findProject, initProject, openSession, readAnnotations, readWorkbenchState, setActiveWorkbench, shutdownBrowser, updateAnnotation, writeWorkbenchState } from '../dist/host/index.js';
+import { browserStatus, buildFilmPayload, clearActiveWorkbench, clearResolvedAnnotations, clearWorkbenchState, deleteAnnotation, ensureBrowser, findProject, initProject, openSession, readAnnotations, readProjectConfig, readWorkbenchState, setActiveWorkbench, shutdownBrowser, updateAnnotation, writeWorkbenchState } from '../dist/host/index.js';
 
-const VALUE_FLAGS = new Set(['out', 'columns', 'url', 'project']);
-const BOOLEAN_FLAGS = new Set(['headless', 'json', 'all', 'resolved', 'force', 'no-install', 'detach']);
+const VALUE_FLAGS = new Set(['out', 'columns', 'url', 'project', 'evenly', 'template']);
+const BOOLEAN_FLAGS = new Set(['headless', 'json', 'all', 'resolved', 'force', 'no-install', 'detach', 'open']);
 
 function parseArgs(argv) {
   const flags = {};
@@ -74,6 +74,13 @@ function parseTimes(positional) {
   return times;
 }
 
+function evenlyTimes(config, count) {
+  if (!Number.isInteger(count) || count < 1) throw new Error('--evenly 需要一个正整数，例如 --evenly=5');
+  const last = Math.max(0, config.duration - 1 / config.fps);
+  if (count === 1) return [0];
+  return Array.from({ length: count }, (_, index) => Number((last * index / (count - 1)).toFixed(3)));
+}
+
 function formatBytes(bytes) {
   return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(2)} MB` : `${Math.round(bytes / 1024)} KB`;
 }
@@ -83,12 +90,12 @@ function printUsage() {
     '用法：ticktoon [项目名] [命令]',
     '',
     '  <项目名>               新建独立项目文件夹并初始化（init <项目名> 的简写）',
-    '  init [目录] [--force]  初始化或幂等刷新项目；目录默认当前目录',
+    '  init [目录] [--force] [--open] [--template=starter|intro]  初始化/刷新；--open 打开编辑器',
     '  workbench [目录] [--detach]  打开项目编辑器；--detach 后台启动并返回 URL',
     '  reload                 重新编译并刷新当前工作台页面',
     '  compile [目录]         多文件合成编译与资源检查，不启动浏览器（--out 输出 JS）',
     '  shot   <时间...>       截若干帧为 PNG，输出到 .ticktoon/shots',
-    '  sheet  <时间...>       截若干帧并拼一张联系表（--columns=3）',
+    '  sheet  [时间...]       联系表；--evenly=5 按片长均匀取帧，--columns=3',
     '  render [--out=a.mp4]   渲染整片并写 MP4',
     '  feedback [--json]      列出未处理圈注；resolve/dismiss/delete <id>',
     '  close                  停止当前 workbench 并关闭宿主浏览器，同时清理失效状态',
@@ -184,10 +191,11 @@ async function isProjectDir(dir) {
   }
 }
 
-async function createProject(dir, flags) {
+async function createProject(dir, flags, template) {
   const result = await initProject(dir, {
     install: flags['no-install'] !== true,
     force: flags.force === true,
+    template,
   });
   process.stdout.write(`ticktoon 项目已创建：${result.dir}\n`);
   if (result.created.length) process.stdout.write(`  新建  ${result.created.join('、')}\n`);
@@ -335,6 +343,11 @@ async function main() {
   }
   const { flags, positional } = parseArgs(rest);
   if (flags.project === true) throw new Error('--project 需要一个目录');
+  if (flags.template === true) throw new Error('--template 需要名称：starter 或 intro');
+  if (typeof flags.template === 'string' && flags.template !== 'starter' && flags.template !== 'intro') {
+    throw new Error(`未知项目模板：${flags.template}（可选 starter / intro）`);
+  }
+  const template = flags.template === 'intro' ? 'intro' : 'starter';
   // Undefined means "reuse the current browser mode"; only an explicit
   // --headless forces a mode check or a new headless launch.
   const headless = flags.headless === true ? true : undefined;
@@ -366,19 +379,22 @@ async function main() {
 
       if (projectExists) {
         if (flags.force === true) {
-          const result = await initProject(dir, { install: false, force: true });
+          const result = await initProject(dir, { install: false, force: true, template });
           process.stdout.write(`ticktoon 项目已重置：${result.dir}\n`);
           printAccessCard(result.dir, null);
         } else {
           // Idempotent refresh: writeOnce preserves authored files, while the
           // resource declaration and package script defaults are regenerated.
-          await initProject(dir, { install: false, force: false });
+          await initProject(dir, { install: false, force: false, template });
           process.stdout.write(`ticktoon 项目已刷新：${dir}\n`);
         }
-        return;
+      } else {
+        await createProject(dir, flags, template);
       }
 
-      await createProject(dir, flags);
+      if (flags.open === true) {
+        await detachWorkbench(dir, { headless });
+      }
       return;
     }
 
@@ -443,9 +459,18 @@ async function main() {
     }
 
     case 'sheet': {
-      const times = parseTimes(positional);
       const columns = typeof flags.columns === 'string' ? Number(flags.columns) : undefined;
       const dir = await currentProject(flags);
+      let times;
+      if (flags.evenly !== undefined) {
+        if (flags.evenly === true) throw new Error('--evenly 需要一个正整数，例如 --evenly=5');
+        if (positional.length) throw new Error('--evenly 不能和手写时间点同时使用');
+        if (!dir) throw new Error('--evenly 需要项目配置来读取 duration；请在项目内运行或指定 --project');
+        const config = await readProjectConfig(dir);
+        times = evenlyTimes(config, Number(flags.evenly));
+      } else {
+        times = parseTimes(positional);
+      }
       if (!dir && !urlOf(flags)) throw missingProjectError();
       if (dir) await ensureWorkbenchForCaptures(dir, { headless });
       const session = await openSession({ headless, ...(dir ? { project: dir } : {}), ...(urlOf(flags) ? { url: urlOf(flags) } : {}), ...(outDir ? { outDir } : {}) });

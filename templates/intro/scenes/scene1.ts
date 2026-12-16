@@ -1,5 +1,5 @@
 /**
- * One film is one function: tick(frame) paints frame "frame".
+ * Scene 1: film.ts calls drawScene1() from tick(frame).
  *
  * Everything that moves comes from frame alone — no clocks, no random, no
  * state carried between frames. Types are erased before the film runs, so they
@@ -473,7 +473,7 @@ function drawHud(api: FilmApi): void {
   ctx.globalAlpha = 1;
 }
 
-export function tick(frame: number): void {
+export function drawScene1(): void {
   // Time has exactly one source: the frame number.
   drawBackdrop(api);
   drawHero(api);

@@ -39,7 +39,7 @@ src/
 workbench/                 项目工作台页面与构建入口
 homepage/                  静态官网与演示媒体
 showcases/                 可运行的案例影片
-template/                  `ticktoon init` 复制的初始工程
+templates/                 共享脚手架 + starter/intro 模板覆盖层
 ```
 
 ## 3. 执行模型

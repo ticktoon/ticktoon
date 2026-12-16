@@ -31,7 +31,7 @@ function usage() {
     '  --voice NAME        Edge voice id (default: English, or Chinese for CJK text)',
     '  --gap SECONDS       silence between lines (default: 0.15)',
     '  --start SECONDS     where narration starts (default: 0.3)',
-    '  --out-dir DIR       audio folder (default: assets/narration)',
+    '  --out-dir DIR       audio folder (default: assets/audio/narration)',
     '  --max-cue-chars N   hard split for long cues (default: 80)',
     '  --write             merge audio + cues into timeline.json',
     '  --dry-run           list lines and voice without synthesis',
@@ -56,7 +56,7 @@ if (args.includes('--help') || args.includes('-h')) {
 const voiceArg = valueOf('--voice');
 const gap = Number(valueOf('--gap') ?? 0.15);
 const start = Number(valueOf('--start') ?? 0.3);
-const outDir = valueOf('--out-dir') ?? 'assets/narration';
+const outDir = valueOf('--out-dir') ?? 'assets/audio/narration';
 const maxCueChars = Number(valueOf('--max-cue-chars') ?? 80);
 const write = args.includes('--write');
 const dryRun = args.includes('--dry-run');

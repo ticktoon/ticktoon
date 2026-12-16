@@ -36,13 +36,12 @@ Ticktoon is suited to code-authored video and browser applications that need fra
 ## Quick start
 
 ```bash
-npx ticktoon@next init my-film
-npx ticktoon@next workbench ./my-film        # play, seek, frame-step, explicit refresh
+npx ticktoon@next init my-film --open        # create project and open the editor
 npx ticktoon@next shot 1.2 4.6 --project ./my-film
 npx ticktoon@next render --project ./my-film # MP4
 ```
 
-`init [dir]` defaults to the current directory. `workbench [dir]` accepts a project path, and
+`init [dir]` defaults to the current directory and the small `starter` template; add `--template intro` for the fuller project-promo scaffold. `workbench [dir]` accepts a project path, and
 `shot` / `sheet` / `render` / `feedback` accept `--project <dir>`. The examples above stay in the
 parent directory, so they keep `@next`; after `cd my-film`, the project-local 3.x install lets
 `npx ticktoon` resolve to the right version and the path arguments can be omitted.
@@ -56,7 +55,7 @@ annotations, frame capture, and MP4 export. On the first `shot` / `sheet`, Tickt
 starts a background workbench and leaves it running so later captures and `render` reuse the warm
 GPU page, loopback server, and compiled film. `render` reuses an existing workbench but does not
 create one; `feedback` is file-only. You can also open the UI explicitly with
-`npx ticktoon workbench` or `--detach`. `npx ticktoon close` stops the project workbench and browser.
+`npx ticktoon workbench` or `--detach`. `npx ticktoon close` stops the active workbench and browser.
 
 ### Use with coding agents
 

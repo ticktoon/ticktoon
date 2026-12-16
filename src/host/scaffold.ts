@@ -17,37 +17,22 @@ import { access, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { CONFIG_FILE, type ProjectConfig } from './project.js';
 
-function projectTemplate(file: string): string {
-  return readFileSync(new URL(`../../template/${file}`, import.meta.url), 'utf8');
+export type ProjectTemplate = 'starter' | 'intro';
+
+function sharedTemplate(file: string): string {
+  return readFileSync(new URL(`../../templates/shared/${file}`, import.meta.url), 'utf8');
 }
 
-const DEMO_NARRATION = ['01', '02', '03', '04'].map((index) => ({
-  name: `assets/narration/line-${index}.mp3`,
+function variantTemplate(template: ProjectTemplate, file: string): string {
+  return readFileSync(new URL(`../../templates/${template}/${file}`, import.meta.url), 'utf8');
+}
+
+const INTRO_NARRATION = ['01', '02', '03', '04'].map((index) => ({
+  name: `assets/audio/narration/line-${index}.mp3`,
   url: new URL(`../../assets/demo-narration/line-${index}.mp3`, import.meta.url),
 }));
-const DEMO_VOICE_SCRIPT = new URL('../../template/scripts/voice.mjs', import.meta.url);
-const DEMO_EDGE_TTS_SCRIPT = new URL('../../template/scripts/edge-tts.mjs', import.meta.url);
-
-export const FILM_TEMPLATE = projectTemplate('film.ts');
-
-export const CONFIG_TEMPLATE = projectTemplate('ticktoon.json');
-
-export const TIMELINE_TEMPLATE = projectTemplate('timeline.json');
-
-export const NARRATION_TEMPLATE = projectTemplate('narration.txt');
-
-/**
- * The three injected values, declared globally.
- *
- * They have to be globals: the runtime calls `tick` directly, so there is no
- * import to receive them from. Keeping the declaration in the project rather
- * than in the package means a host that injects more can say so here.
- */
-export const ENV_DTS = projectTemplate('ticktoon.env.d.ts');
-
-export const TSCONFIG_TEMPLATE = projectTemplate('tsconfig.json');
-
-export const AGENTS_TEMPLATE = projectTemplate('AGENTS.md');
+const VOICE_SCRIPT = new URL('../../templates/shared/scripts/voice.mjs', import.meta.url);
+const EDGE_TTS_SCRIPT = new URL('../../templates/shared/scripts/edge-tts.mjs', import.meta.url);
 
 /**
  * Declared resources as a module augmentation.
@@ -120,6 +105,8 @@ export interface InitOptions {
   install?: boolean;
   /** Overwrite files that already exist. Off by default; init must be idempotent. */
   force?: boolean;
+  /** Starter skeleton or the fuller intro showcase project. */
+  template?: ProjectTemplate;
 }
 
 export interface InitResult {
@@ -153,25 +140,34 @@ async function copyOnce(dir: string, name: string, source: URL, force: boolean, 
 export async function initProject(dir: string, options: InitOptions = {}): Promise<InitResult> {
   const root = path.resolve(dir);
   await mkdir(root, { recursive: true });
-  await mkdir(path.join(root, 'assets'), { recursive: true });
-  await mkdir(path.join(root, 'assets', 'narration'), { recursive: true });
-  await mkdir(path.join(root, 'scripts'), { recursive: true });
+  const projectDirs = [
+    'scenes', 'scripts', 'subtitles', 'out',
+    'assets/images', 'assets/fonts', 'assets/glb', 'assets/video', 'assets/data',
+    'assets/audio/bgm', 'assets/audio/narration', 'assets/audio/sfx',
+  ];
+  for (const relative of projectDirs) {
+    await mkdir(path.join(root, relative), { recursive: true });
+  }
 
   const result: InitResult = { dir: root, created: [], kept: [], installed: false };
   const force = options.force === true;
+  const template = options.template ?? 'starter';
 
-  for (const file of DEMO_NARRATION) {
-    await copyOnce(root, file.name, file.url, force, result);
+  if (template === 'intro') {
+    for (const file of INTRO_NARRATION) {
+      await copyOnce(root, file.name, file.url, force, result);
+    }
   }
-  await copyOnce(root, 'scripts/voice.mjs', DEMO_VOICE_SCRIPT, force, result);
-  await copyOnce(root, 'scripts/edge-tts.mjs', DEMO_EDGE_TTS_SCRIPT, force, result);
-  await writeOnce(root, 'film.ts', FILM_TEMPLATE, force, result);
-  await writeOnce(root, CONFIG_FILE, CONFIG_TEMPLATE, force, result);
-  await writeOnce(root, 'timeline.json', TIMELINE_TEMPLATE, force, result);
-  await writeOnce(root, 'narration.txt', NARRATION_TEMPLATE, force, result);
-  await writeOnce(root, 'tsconfig.json', TSCONFIG_TEMPLATE, force, result);
-  await writeOnce(root, 'ticktoon.env.d.ts', ENV_DTS, force, result);
-  await writeOnce(root, 'AGENTS.md', AGENTS_TEMPLATE, force, result);
+  await copyOnce(root, 'scripts/voice.mjs', VOICE_SCRIPT, force, result);
+  await copyOnce(root, 'scripts/edge-tts.mjs', EDGE_TTS_SCRIPT, force, result);
+  await writeOnce(root, 'film.ts', variantTemplate(template, 'film.ts'), force, result);
+  await writeOnce(root, 'scenes/scene1.ts', variantTemplate(template, 'scenes/scene1.ts'), force, result);
+  await writeOnce(root, CONFIG_FILE, variantTemplate(template, CONFIG_FILE), force, result);
+  await writeOnce(root, 'timeline.json', variantTemplate(template, 'timeline.json'), force, result);
+  await writeOnce(root, 'narration.txt', variantTemplate(template, 'narration.txt'), force, result);
+  await writeOnce(root, 'tsconfig.json', sharedTemplate('tsconfig.json'), force, result);
+  await writeOnce(root, 'ticktoon.env.d.ts', sharedTemplate('ticktoon.env.d.ts'), force, result);
+  await writeOnce(root, 'AGENTS.md', sharedTemplate('AGENTS.md'), force, result);
 
   // Derived from ticktoon.json, so every init run refreshes it: a stale resource
   // list would reject names the project does have, or accept ones it does not.

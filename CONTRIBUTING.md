@@ -24,7 +24,7 @@ The terminal stays attached to the workbench. `Ctrl+C` stops the workbench and t
 
 | You changed | What happens | What to do |
 |---|---|---|
-| `film.ts` / `timeline.json` | Run `npx ticktoon reload`, or `shot` / `render` to recompile | Nothing |
+| `film.ts` / `timeline.json` | No project file watcher | Run `npx ticktoon reload`, or `shot` / `render` to recompile |
 | `workbench/code-page.ts` / `.html` | esbuild rebuilds `dist/code-page.js` | Reload the workbench tab (`Ctrl+R`) |
 | `src/**` runtime code | `tsc --watch` writes new `dist` | Reload the tab; restart `workbench` if the host process changed |
 | `src/host/browser.ts` or other host process code | `tsc --watch` writes new `dist` | Stop `workbench`, then run `npm run playground` again |
@@ -32,7 +32,7 @@ The terminal stays attached to the workbench. `Ctrl+C` stops the workbench and t
 ## If no browser window appears
 
 ```bash
-node bin/ticktoon.mjs status
+node bin/ticktoon.mjs open
 ```
 
 If it reports a `headless` host, the next `playground` will close it and open a visible workbench automatically. If it still does not appear, check the Windows taskbar for a Chrome window, or run:
@@ -67,9 +67,9 @@ npm run smoke
 npm pack
 mkdir -p /tmp/ticktoon-pack && cd /tmp/ticktoon-pack
 npm init -y
-npm install /path/to/ticktoon-3.0.0-beta.4.tgz
+npm install /path/to/ticktoon-3.0.0-beta.5.tgz
 ./node_modules/.bin/ticktoon init film --no-install
 cd film
-npm install /path/to/ticktoon-3.0.0-beta.4.tgz
+npm install /path/to/ticktoon-3.0.0-beta.5.tgz
 npx ticktoon workbench
 ```
