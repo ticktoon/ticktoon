@@ -26,12 +26,12 @@ One absolute timeline, one `tick(frame)`. Ticktoon renders Canvas frames directl
 Ticktoon is suited to code-authored video and browser applications that need frame-level control and the same rendering path for preview and export.
 
 <p align="center">
-  <a href="https://ticktoon.github.io/ticktoon/examples/"><img alt="Try the live demo" src="https://img.shields.io/badge/Live_Demo-Try_it_now-27C9A5?style=for-the-badge&amp;logo=googlechrome&amp;logoColor=white" height="32"></a>
+  <a href="https://ticktoon.github.io/ticktoon/#demo"><img alt="Watch the demo" src="https://img.shields.io/badge/Demo-Watch_the_film-27C9A5?style=for-the-badge&amp;logo=youtube&amp;logoColor=white" height="32"></a>
 </p>
 
-**Examples** — preview, frame-step, export MP4, and inspect the complete film code ([examples source](https://github.com/ticktoon/ticktoon/tree/main/examples)):
+**Showcase** — the cinematic demo combines Canvas, Three.js, GLB, Chinese typography and code-synthesized audio ([film source](https://github.com/ticktoon/ticktoon/tree/main/showcases/cinematic-demo)):
 
-![Ticktoon examples showing video preview, playback controls, and film source code](https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/example_snapshot.jpg)
+[![Ticktoon cinematic demo](https://raw.githubusercontent.com/ticktoon/ticktoon/main/homepage/assets/poster.jpg)](https://ticktoon.github.io/ticktoon/#demo)
 
 ## Quick start
 

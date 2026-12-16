@@ -1,4 +1,4 @@
-// Builds examples/src/assets/city.glb: a sparse virtual night city for the
+// Builds templates/demo/assets/city.glb: a sparse virtual night city for the
 // opener. The look is baked into vertex colors (unlit material), so the film
 // only has to load the model and move the camera.
 //
@@ -8,7 +8,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const outFile = resolve(here, '../src/assets/city.glb');
+const outFile = resolve(here, '../assets/city.glb');
 
 const pos = [];
 const col = [];

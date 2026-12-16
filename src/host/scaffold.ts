@@ -18,15 +18,15 @@ import path from 'node:path';
 import { CONFIG_FILE, type ProjectConfig } from './project.js';
 
 function projectTemplate(file: string): string {
-  return readFileSync(new URL(`../../templates/project/${file}`, import.meta.url), 'utf8');
+  return readFileSync(new URL(`../../template/${file}`, import.meta.url), 'utf8');
 }
 
 const DEMO_NARRATION = ['01', '02', '03', '04'].map((index) => ({
   name: `assets/narration/line-${index}.mp3`,
   url: new URL(`../../assets/demo-narration/line-${index}.mp3`, import.meta.url),
 }));
-const DEMO_VOICE_SCRIPT = new URL('../../templates/project/scripts/voice.mjs', import.meta.url);
-const DEMO_EDGE_TTS_SCRIPT = new URL('../../templates/project/scripts/edge-tts.mjs', import.meta.url);
+const DEMO_VOICE_SCRIPT = new URL('../../template/scripts/voice.mjs', import.meta.url);
+const DEMO_EDGE_TTS_SCRIPT = new URL('../../template/scripts/edge-tts.mjs', import.meta.url);
 
 export const FILM_TEMPLATE = projectTemplate('film.ts');
 

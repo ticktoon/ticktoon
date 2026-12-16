@@ -26,12 +26,12 @@
 Ticktoon 适合用代码创作视频，也适合需要逐帧控制画面、让预览与导出共用同一渲染路径的浏览器应用。
 
 <p align="center">
-  <a href="https://ticktoon.github.io/ticktoon/examples/"><img alt="打开在线体验" src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E4%BD%93%E9%AA%8C-%E7%AB%8B%E5%8D%B3%E6%89%93%E5%BC%80-27C9A5?style=for-the-badge&amp;logo=googlechrome&amp;logoColor=white" height="32"></a>
+  <a href="https://ticktoon.github.io/ticktoon/#demo"><img alt="观看演示" src="https://img.shields.io/badge/%E6%BC%94%E7%A4%BA-%E8%A7%82%E7%9C%8B%E5%BD%B1%E7%89%87-27C9A5?style=for-the-badge&amp;logo=youtube&amp;logoColor=white" height="32"></a>
 </p>
 
-**示例** —— 预览、逐帧检查、导出 MP4，并直接查看完整的影片代码（[examples 源码](https://github.com/ticktoon/ticktoon/tree/main/examples)）：
+**Showcase** —— 这支电影感示例结合了 Canvas、Three.js、GLB、中文排版和代码合成音频（[影片源码](https://github.com/ticktoon/ticktoon/tree/main/showcases/cinematic-demo)）：
 
-![Ticktoon 示例：视频预览、播放控制与影片源码](https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/example_snapshot.jpg)
+[![Ticktoon 电影感示例](https://raw.githubusercontent.com/ticktoon/ticktoon/main/homepage/assets/poster.jpg)](https://ticktoon.github.io/ticktoon/#demo)
 
 ## 快速开始
 

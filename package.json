@@ -52,7 +52,7 @@
     "dist",
     "docs",
     "workbench",
-    "templates/project",
+    "template",
     "assets/demo-narration"
   ],
   "bin": {

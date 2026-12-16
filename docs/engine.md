@@ -2,7 +2,7 @@
 
 **English** | [简体中文](engine.zh-CN.md)
 
-**Audience:** developers integrating Ticktoon into their own browser app, or needing the Player / export / compiler API. If you only author a film through the CLI, read the generated `AGENTS.md`; its source is [`templates/project/AGENTS.md`](../templates/project/AGENTS.md) and it is the canonical agent-facing authoring guide. This guide focuses on embedding and host integration; you do not need it for normal film authoring.
+**Audience:** developers integrating Ticktoon into their own browser app, or needing the Player / export / compiler API. If you only author a film through the CLI, read the generated `AGENTS.md`; its source is [`template/AGENTS.md`](../template/AGENTS.md) and it is the canonical agent-facing authoring guide. This guide focuses on embedding and host integration; you do not need it for normal film authoring.
 
 This is the Ticktoon 3.0 usage guide. Protocol fields are authoritative in [`dist/protocol.d.ts`](../dist/protocol.d.ts); implementation and cache details are in [Internals](internals.md); version changes are in the [3.0 release notes](release-3.0.md).
 
@@ -51,7 +51,7 @@ npm run voice -- --write
 ```
 
 - No bundler, dev server, hand-written page, or page contract.
-- `init [dir]` defaults to the current directory; a non-empty directory that is not a Ticktoon project is rejected.
+- `init [dir]` defaults to the current directory; a non-empty directory that is not a Ticktoon project is rejected. The starter files live in the top-level `template/` directory; cinematic cases live under `showcases/` and are not init templates.
 - The workbench opens in a normal browser tab and provides playback, pause, frame step, seek, and an overview / audio / captions / annotations sidebar. There is no file watcher: run `npx ticktoon reload` after edits, or let `shot` / `render` recompile automatically.
 - The page can save the current frame and export MP4 directly; CLI `shot` / `render` remain the agent and automation interface.
 - Shots default to `<project>/.ticktoon/shots`; CLI exports default to `<project>/.ticktoon/exports`.
@@ -275,7 +275,7 @@ const stream = await exportFilm(film, {
 await stream.pipeTo(writable);
 ```
 
-`writable` is a browser-provided `WritableStream`. See [`examples/src/main.ts`](../examples/src/main.ts) for a complete implementation. Rendering starts when the stream is first read; cancel, error, and completion clean up players, decoders, temporary files, and encoders.
+`writable` is a browser-provided `WritableStream`, for example a `FileSystemWritableFileStream` from the File System Access API or a download/OPFS writer. Rendering starts when the stream is first read; cancel, error, and completion clean up players, decoders, temporary files, and encoders.
 
 Options include `bitrate`, `quantizer`, `videoCodec`, `three`, `onVideoEncoder`, `onAudioEncoder`, `onStorageBackend`, and `onStorageFallback`. MP4 uses `fastStart: 'reserve'`; temporary files prefer OPFS and fall back to paged memory.
 
@@ -352,4 +352,4 @@ stage.draw(ctx);
 - [3.0 release notes](release-3.0.md)
 - [Internals](internals.md)
 - [Protocol types `protocol.d.ts`](../dist/protocol.d.ts)
-- [Showcase film](../examples/src/film.ts)
+- [Cinematic showcase film](https://github.com/ticktoon/ticktoon/blob/main/showcases/cinematic-demo/film.ts)

@@ -1,0 +1,2 @@
+# The showcase uses code-synthesized PCM cues, not file narration.
+# Add one caption per line and run `npm run voice -- --write` if you want narration.

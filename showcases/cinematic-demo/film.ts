@@ -1,26 +1,6 @@
-import type { Film } from 'ticktoon';
+// @ts-nocheck — ported showcase code; ticktoon compile still checks determinism.
 
-const displayFontUrl = new URL('./assets/DingTalk-JinBuTi.woff2', import.meta.url).href;
-const cityGlbUrl = new URL('./assets/city.glb', import.meta.url).href;
-const keyboardBinUrl = new URL('./assets/keyboard.bin', import.meta.url).href;
-
-/**
- * A short cinematic brand opener: logo awakening, code generation, then a
- * code-driven 3D world. All timing is derived from the absolute frame number.
- */
-export const film: Film = {
-  width: 1920,
-  height: 1080,
-  fps: 30,
-  duration: 13,
-  background: '#02040a',
-  seed: 20261213,
-  resources: [
-    { type: 'font', name: 'DingTalk JinBuTi', src: displayFontUrl },
-    { type: 'data', name: 'keyboard', src: keyboardBinUrl },
-  ],
-  code: String.raw`
-const CITY_URL = ${JSON.stringify(cityGlbUrl)};
+const CITY_URL = "assets/city.glb";
 const { W, H, d, fps } = api;
 const THREE = api.THREE;
 const VW = 1280;
@@ -80,7 +60,7 @@ const MATH_FORMULAS = [
 ];
 // Left-side lanes only: the formulas never run under the code panel.
 const FORMULA_STREAMS = [];
-{
+function buildFormulaStreams() {
   const lanes = 4;
   for (let lane = 0; lane < lanes; lane++) {
     const laneX = 16 + lane * 166 + h1(lane + 9801) * 18;
@@ -100,6 +80,7 @@ const FORMULA_STREAMS = [];
     }
   }
 }
+buildFormulaStreams();
 
 const CODE_LINES = [
   'function tick(t) {',
@@ -448,7 +429,7 @@ function addShine(buf, at, gain = 0.3) {
 const DRY = pcmOf(d);
 const AIR = pcmOf(d);
 const BGM = pcmOf(d);
-{
+function buildScore() {
   const beat = 0.5;
   const chords = [
     [220.0, 261.63, 329.63],
@@ -625,15 +606,15 @@ FX.pluckC = pcmOf(0.7);
 addBell(FX.pluckC, 0, 987.77, 0.5, { decay: 6 });
 
 // The real keyboard recording is a project asset, not engine content.
-let keyboardPcm = null;
+const keyboardCache = { pcm: null };
 function ensureKeyboard() {
-  if (keyboardPcm) return keyboardPcm;
+  if (keyboardCache.pcm) return keyboardCache.pcm;
   const bytes = api.data('keyboard');
   const count = Math.floor(bytes.byteLength / 2);
   const pcm = new Float32Array(count);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   for (let i = 0; i < count; i++) pcm[i] = view.getInt16(i * 2, true) / 32768;
-  keyboardPcm = pcm;
+  keyboardCache.pcm = pcm;
   return pcm;
 }
 
@@ -1346,7 +1327,7 @@ function drawEndCard(t) {
   ctx.restore();
 }
 
-function tick(frame) {
+export function tick(frame: number): void {
   const t = api.t;
   ctx.setTransform(SX, 0, 0, SY, 0, 0);
   ctx.textBaseline = 'alphabetic';
@@ -1443,5 +1424,3 @@ function tick(frame) {
 
   playCues(frame);
 }
-`,
-};

@@ -37,7 +37,9 @@ src/
   io/export.ts             browser MP4 export loop
   compiler/                Node-only TypeScript bundling, QA and source-map lookup
 workbench/                 project workbench page and build entry
-examples/                  standalone example
+homepage/                  static product site and demo media
+showcases/                 runnable showcase films
+template/                  files copied by `ticktoon init`
 ```
 
 ## 3. Execution

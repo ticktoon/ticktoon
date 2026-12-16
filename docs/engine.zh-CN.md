@@ -2,7 +2,7 @@
 
 [English](engine.md) | **简体中文**
 
-**读者：** 想把 Ticktoon 集成进自有浏览器应用、或需要 Player / 导出 / 编译器 API 的开发者。如果你只是用 CLI 写影片，请读项目生成的 `AGENTS.md`；它的源文件是 [`templates/project/AGENTS.md`](../templates/project/AGENTS.md)，也是面向 Agent 的唯一创作指南。本文侧重嵌入和宿主集成，普通影片创作不必读。
+**读者：** 想把 Ticktoon 集成进自有浏览器应用、或需要 Player / 导出 / 编译器 API 的开发者。如果你只是用 CLI 写影片，请读项目生成的 `AGENTS.md`；它的源文件是 [`template/AGENTS.md`](../template/AGENTS.md)，也是面向 Agent 的唯一创作指南。本文侧重嵌入和宿主集成，普通影片创作不必读。
 
 本文是 Ticktoon 3.0 的使用说明。协议字段以 [`dist/protocol.d.ts`](../dist/protocol.d.ts) 为准；内部结构和缓存模型见[设计与实现](internals.zh-CN.md)；版本变化见 [3.0 更新说明](release-3.0.zh-CN.md)。
 
@@ -51,7 +51,7 @@ npm run voice -- --write
 ```
 
 - 不需要 bundler、dev server 或手写页面。
-- `init [dir]` 默认初始化当前目录；非空且不是 Ticktoon 项目的目录会被拒绝。
+- `init [dir]` 默认初始化当前目录；非空且不是 Ticktoon 项目的目录会被拒绝。起始文件位于顶层 `template/`；电影感案例放在 `showcases/`，不属于 init 模板。
 - 工作台在宿主浏览器的普通标签页中打开，负责播放、暂停、逐帧、seek，以及概览 / 音频 / 字幕 / 圈注侧栏。没有文件 watcher；改完代码运行 `npx ticktoon reload`，或让 `shot` / `render` 自动重新编译。
 - 页面内可以直接保存当前帧、导出 MP4；命令行 `shot` / `render` 仍然用于 Agent 和自动化。
 - 截图默认写到 `<项目根>/.ticktoon/shots`，命令行导出默认写到 `<项目根>/.ticktoon/exports`。
@@ -275,7 +275,7 @@ const stream = await exportFilm(film, {
 await stream.pipeTo(writable);
 ```
 
-`writable` 是浏览器提供的 `WritableStream`。完整实现见 [`examples/src/main.ts`](../examples/src/main.ts)。渲染在首次读取流时开始；取消、错误和完成都会清理播放器、解码器、临时文件和编码器。
+`writable` 是浏览器提供的 `WritableStream`，例如 File System Access API 返回的 `FileSystemWritableFileStream`，或下载/OPFS 写入器。渲染在首次读取流时开始；取消、错误和完成都会清理播放器、解码器、临时文件和编码器。
 
 常用选项：`bitrate`、`quantizer`、`videoCodec`、`three`、`onVideoEncoder`、`onAudioEncoder`、`onStorageBackend`、`onStorageFallback`。MP4 使用 `fastStart: 'reserve'`；临时文件优先 OPFS，回退到分页内存。
 
@@ -352,4 +352,4 @@ stage.draw(ctx);
 - [3.0 更新说明](release-3.0.zh-CN.md)
 - [设计与实现](internals.zh-CN.md)
 - [协议类型 `protocol.d.ts`](../dist/protocol.d.ts)
-- [示例影片](../examples/src/film.ts)
+- [电影感案例影片](https://github.com/ticktoon/ticktoon/blob/main/showcases/cinematic-demo/film.ts)

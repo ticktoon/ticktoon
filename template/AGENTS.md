@@ -5,7 +5,7 @@
 
 ## 风格不是 demo 默认值
 
-自带的 `film.ts` 是 Ticktoon 自己的技术演示，不是必须沿用的视觉规范。除非用户明确要求这种青色科技风，否则根据主题和用户 brief 重新设定配色、字体、构图、节奏与文案；不要只替换标题就保留整套 demo 外观。不需要的示例旁白和 `timeline.json` cues 也要替换或删除。用户没有给风格时，选择与主题匹配的方向，而不是照搬 demo。
+自带的 `film.ts` 只是可运行的示例，不是必须沿用的视觉规范。除非用户明确要求沿用示例风格，否则根据主题和用户 brief 重新设定配色、字体、构图、节奏与文案；不要只替换标题就保留整套 demo 外观。不需要的示例旁白和 `timeline.json` cues 也要替换或删除。用户没有给风格时，选择与主题匹配的方向，而不是照搬 demo。
 
 ## 命令
 
@@ -25,7 +25,7 @@
 
 没有文件 watcher。改完 `film.ts` 或 `timeline.json` 后，给人看就运行 `npx ticktoon reload`；继续跑 `shot` / `render` 会自动重新编译，不需要重启浏览器或服务。
 
-`narration.txt` 一行一句旁白，对应一条字幕。`npm run voice` 用内置的 Node Edge TTS 客户端（仅依赖 `ws`）生成 `assets/narration/` 和 `voice.timeline.json`；加 `--write` 才会替换 `timeline.json` 里的旁白和 cues。Edge 返回真实 WordBoundary，词内字符均分。默认项目已经带一份可播放的旁白，不跑 TTS 也能出片。
+`narration.txt` 一行一句旁白，对应一条字幕。`npm run voice` 用内置的 Node Edge TTS 客户端（仅依赖 `ws`）生成 `assets/narration/` 和 `voice.timeline.json`；加 `--write` 才会替换 `timeline.json` 里的旁白和 cues。Edge 返回真实 WordBoundary，词内字符均分。部分模板自带可播放旁白；没有旁白时也可以直接使用代码 PCM 或无声出片。
 
 ## 圈注反馈
 
