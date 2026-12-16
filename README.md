@@ -1,10 +1,19 @@
+<div align="right">
+  <a href="https://github.com/ticktoon/ticktoon/blob/main/README.zh-CN.md">简体中文</a>
+</div>
+
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon_logo.png">
-    <img src="https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon_logo_dark_text.png" alt="Ticktoon" width="640">
+    <img src="https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon_logo_dark_text.png" alt="Ticktoon" width="380">
   </picture>
 
-  <p><strong>Canvas-native video. Directly encoded in the browser.</strong></p>
+  <h1>Video, written as code.</h1>
+
+  <p>
+    Ticktoon 3.0 is a deterministic video engine built on Canvas.
+    From <code>tick(frame)</code> to MP4, preview, review and export share the same absolute timeline.
+  </p>
 
   <p>
     <a href="https://www.typescriptlang.org/"><img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&amp;logo=typescript&amp;logoColor=white"></a>
@@ -14,77 +23,53 @@
     <a href="https://github.com/ticktoon/ticktoon/blob/main/LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/License-Apache--2.0-27C9A5?style=flat-square"></a>
   </p>
 
-  <p><strong>English</strong> · <a href="https://github.com/ticktoon/ticktoon/blob/main/README.zh-CN.md">简体中文</a></p>
 </div>
 
-> **Ticktoon 3.0 is a breaking rewrite.** The 2.x scene API and project structure are not compatible with 3.0. This README covers the TypeScript film-project and CLI workflow; see the [3.0 release notes](https://github.com/ticktoon/ticktoon/blob/main/docs/release-3.0.md).
-
-**Ticktoon is a Canvas-native video rendering engine for AI authoring.**
-
-One absolute timeline, one `tick(frame)`. Ticktoon renders Canvas frames directly into the encoder and exports MP4 video in the browser.
-
-Ticktoon is suited to code-authored video and browser applications that need frame-level control and the same rendering path for preview and export.
+<br>
 
 <p align="center">
-  <a href="https://ticktoon.github.io/ticktoon/#demo"><img alt="Watch the demo" src="https://img.shields.io/badge/Demo-Watch_the_film-27C9A5?style=for-the-badge&amp;logo=youtube&amp;logoColor=white" height="32"></a>
+  <a href="https://ticktoon.github.io/ticktoon/homepage/">
+    <img src="assets/ticktoon_studio.jpg" alt="Ticktoon workbench screenshot" width="100%">
+  </a>
 </p>
 
-**Showcase** — the cinematic demo combines Canvas, Three.js, GLB, Chinese typography and code-synthesized audio ([film source](https://github.com/ticktoon/ticktoon/tree/main/showcases/cinematic-demo)):
-
-[![Ticktoon cinematic demo](https://raw.githubusercontent.com/ticktoon/ticktoon/main/homepage/assets/poster.jpg)](https://ticktoon.github.io/ticktoon/#demo)
+<p align="center"><sub>Ticktoon workbench</sub></p>
 
 ## Quick start
 
+Node 22+ and Chrome are required. No external FFmpeg, bundler, or dev server is needed.
+
 ```bash
-npx ticktoon@next init my-film --open        # create project and open the editor
-npx ticktoon@next shot 1.2 4.6 --project ./my-film
-npx ticktoon@next render --project ./my-film # MP4
+npx ticktoon init my-film --open
 ```
 
-`init [dir]` defaults to the current directory and the small `starter` template; add `--template intro` for the fuller project-promo scaffold. `workbench [dir]` accepts a project path, and
-`shot` / `sheet` / `render` / `feedback` accept `--project <dir>`. The examples above stay in the
-parent directory, so they keep `@next`; after `cd my-film`, the project-local 3.x install lets
-`npx ticktoon` resolve to the right version and the path arguments can be omitted.
+One command creates the project, installs dependencies, and opens the workbench. Replace `my-film` with `.` to initialize the current empty directory.
 
-Node 22+ and Chrome. A film is one function — `export function tick(frame)` — and the CLI
-brings its own render page and loopback server, so there is no bundler, dev server or page
-convention to set up. `AGENTS.md` is the contract an agent reads before writing the film.
+## Why Ticktoon
 
-The workbench is a human-facing review surface with playback, audio/cue timelines, frame
-annotations, frame capture, and MP4 export. On the first `shot` / `sheet`, Ticktoon automatically
-starts a background workbench and leaves it running so later captures and `render` reuse the warm
-GPU page, loopback server, and compiled film. `render` reuses an existing workbench but does not
-create one; `feedback` is file-only. You can also open the UI explicitly with
-`npx ticktoon workbench` or `--detach`. `npx ticktoon close` stops the active workbench and browser.
+| | |
+|---|---|
+| **01 / Absolute, deterministic time**<br>Every frame is derived from `frame / fps`. Seek, frame capture, and export evaluate the same frame. | **02 / Canvas + Three.js**<br>Freely combine 2D drawing, WebGL layers, GLB models, fonts, images, video, and data assets. |
+| **03 / Direct MP4 encoding**<br>Canvas frames go straight into WebCodecs and the MP4 muxer. No DOM screenshots or frame-by-frame image sequence required. | **04 / Built for authors and agents**<br>The workbench provides playback, timelines, annotations, and export; `AGENTS.md`, typed resources, and compiler diagnostics help agents check and fix their work. |
 
-### Use with coding agents
+## A folder is a film
 
-A separate skill or MCP server is not required when the agent can read and write files and run
-Node 22+ commands. After `init`, tell it to read `AGENTS.md` and use the project's `check` script,
-then `shot` and `render`. The first capture starts a persistent workbench automatically, so the
-agent does not need to run the foreground command or manage a background process itself. If the
-platform does not load `AGENTS.md` automatically, add that file to its project instructions. If it cannot
-run a local shell and Chrome, expose the CLI through a thin tool/MCP wrapper or render on a machine
-that can.
+```text
+my-film/
+├─ film.ts              # single film entry
+├─ scenes/              # ordinary drawing functions that organize visuals over time
+├─ assets/              # images, fonts, audio, video, GLB, data
+├─ ticktoon.json        # dimensions, fps, duration, resource declarations
+├─ timeline.json        # file audio and subtitle cues
+└─ AGENTS.md            # agent authoring contract
+```
 
-The starter `film.ts`, palette, and narration are a working demo. Give the agent an explicit style
-brief and tell it to replace the demo when the result should not look like Ticktoon's own video.
+There is no scene lifecycle, page entry convention, or standalone frontend app. File organization, imports, and transitions are handled by ordinary TypeScript; the runtime always remains one absolute timeline.
 
-## What you can build with it
+## How to use
 
-**A frame is a canvas drawn by a function of absolute time.** A film factory is evaluated once, then `tick(frame)` paints each frame onto the same canvas and returns. Helper functions can split the code by layer or behavior, but they share one global `api.t`; there are no scene-local clocks or setup/dispose lifecycles.
-
-**Need depth? Add a 3D layer.** Inject three.js, create a layer through `api.three(key)`, and update its camera, objects, and uniforms from absolute time. All layers share one WebGLRenderer and composite into the 2D canvas stream.
-
-**Resources stay synchronous in frame code.** Images, raw data, and decoded video frames are read by name inside `tick`. Missing resources load outside the synchronous frame path and the same frame is retried; bounded caches make arbitrary seeking practical.
-
-**Same shape at every level** — one context, one global frame coordinate, and ordinary drawing functions. File layout, imports, and dispatch are source-level concerns; the runtime remains one simple execution unit.
-
-## Key advantages
-
-- **Lightweight** — no external FFmpeg or platform-specific compositor binaries; a browser with Canvas and WebCodecs is enough.
-- **Focused** — the engine only turns time into frames. Style packages, voice-over, and production workflows live above it; the workbench is a viewer and review surface over the same protocol.
-- **Efficient** — one call per frame, with the rendered result passed directly to the encoder: no DOM/page screenshots, process hops, or intermediate transcoding. Export time is dominated by encoding.
+* **Manual authoring:** Edit `film.ts` and `scenes/`, run `npx ticktoon reload`, then preview, annotate, and export MP4 in the workbench.
+* **Agent platforms:** First tell the agent, “Run `npx ticktoon init my-film --open` for me,” then give your request directly: “Use Ticktoon to make xxx.”
 
 ## How it differs
 
@@ -92,20 +77,35 @@ brief and tell it to replace the demo when the result should not look like Tickt
 |---|---|---|
 | **Remotion** | React / DOM | Page screenshots, or DOM redrawn to Canvas before encoding |
 | **HyperFrames** | HTML / CSS | Frame-by-frame screenshots before encoding |
-| **Ticktoon** | One film, absolute-time Canvas code | `tick(frame)` directly produces Canvas frames and sends them into encoding |
+| **Ticktoon** | One TypeScript film project, one absolute timeline | `tick(frame)` directly produces Canvas frames and sends them into encoding |
 
 ## Documentation
 
 - **3.0 release notes:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/release-3.0.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/release-3.0.zh-CN.md)
 - **Engine usage and installation:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.zh-CN.md)
 - **Internals and resource model:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/internals.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/internals.zh-CN.md)
-- **Local engine and workbench development:** [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Agent authoring contract:** [`templates/shared/AGENTS.md`](templates/shared/AGENTS.md)
+- **Local development:** [CONTRIBUTING.md](CONTRIBUTING.md)
 - **Protocol types:** [`src/protocol.ts`](src/protocol.ts) (source; `dist/protocol.d.ts` in the npm package)
 - **Multi-file compiler and source-map diagnostics:** `ticktoon/compiler`
 
-The protocol version is `3.0` and is validated at load time. The engine remains a focused Canvas rendering core; style packages, voice-over, captions, and production workflows belong above it.
+## CLI reference
 
-The engine ships the project workbench for previewing, frame capture, and export. Style packages, voice-over, captions, and production workflows are not part of this package; any future authoring layer should stay thin and build on the `ticktoon` API and its workbench.
+| Command | Purpose |
+| --- | --- |
+| `npx ticktoon init [dir]` | Create or refresh a project; defaults to the current directory. `--open` opens the workbench, and `--template intro` selects the fuller promo scaffold. |
+| `npx ticktoon <project-name>` | Shorthand for `init <project-name>`. |
+| `npx ticktoon workbench [dir]` | Open the project workbench; `--detach` starts it in the background and prints the URL. |
+| `npx ticktoon reload` | Recompile and refresh the active workbench after editing. |
+| `npx ticktoon shot <times...>` | Capture PNGs at the specified times into `.ticktoon/shots/`. |
+| `npx ticktoon sheet [times...]` | Build a contact sheet; common options are `--evenly 5` and `--columns 3`. |
+| `npx ticktoon render` | Render the full film to MP4; use `--out out/film.mp4` to choose the output path. |
+| `npx ticktoon compile [dir]` | Run multi-file compilation and resource checks without launching a browser; `--out film.js` writes the bundled result. |
+| `npx ticktoon feedback` | List open annotations; `--json` emits JSON. Use `resolve`, `dismiss`, or `delete <id>` to handle an annotation. |
+| `npx ticktoon close` | Stop the active workbench and close the host browser. |
+| `npm run check` | Run TypeScript type-checking and multi-file compilation inside a project. |
+
+`shot`, `sheet`, `render`, `compile`, and `feedback` accept `--project <dir>`; omit it when running inside the project directory. The first `shot` / `sheet` automatically starts and reuses a background workbench, while `render` reuses an existing one. Run `npx ticktoon --help` for all options.
 
 ## License
 

@@ -1,6 +1,6 @@
 # Ticktoon 3.0 release notes
 
-**Status:** `3.0.0-beta.5`, prerelease on the npm `next` tag. Protocol version `3.0`. `latest` remains the 2.x line until 3.0 is promoted.
+**Status:** Ticktoon 3.0, protocol version `3.0`.
 
 **Audience:** anyone evaluating 3.0 or upgrading from 2.x. This is a changelog, not an authoring or API reference — see the generated `AGENTS.md` for film authoring and [Engine Usage](engine.md) for API details.
 
@@ -11,8 +11,8 @@ Ticktoon 3.0 is a breaking rewrite. It removes scenes and the scene lifecycle, c
 ### Project mode: one folder, one film
 
 ```bash
-npx ticktoon@next init my-film
-npx ticktoon@next workbench ./my-film
+npx ticktoon init my-film
+npx ticktoon workbench ./my-film
 ```
 
 A project is a folder:

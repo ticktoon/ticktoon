@@ -1,10 +1,19 @@
+<div align="right">
+  <a href="https://github.com/ticktoon/ticktoon/blob/main/README.md">English</a>
+</div>
+
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon_logo.png">
-    <img src="https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon_logo_dark_text.png" alt="Ticktoon" width="640">
+    <img src="https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon_logo_dark_text.png" alt="Ticktoon" width="380">
   </picture>
 
-  <p><strong>Canvas 原生视频，浏览器内直接编码。</strong></p>
+  <h1>用代码，写视频。</h1>
+
+  <p>
+    Ticktoon 3.0 是基于Canvas的确定性视频引擎。
+    从 <code>tick(frame)</code> 到 MP4，预览、审片与导出共享同一条绝对时间线。
+  </p>
 
   <p>
     <a href="https://www.typescriptlang.org/"><img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&amp;logo=typescript&amp;logoColor=white"></a>
@@ -14,63 +23,53 @@
     <a href="https://github.com/ticktoon/ticktoon/blob/main/LICENSE"><img alt="许可证：Apache-2.0" src="https://img.shields.io/badge/License-Apache--2.0-27C9A5?style=flat-square"></a>
   </p>
 
-  <p><a href="https://github.com/ticktoon/ticktoon/blob/main/README.md">English</a> · <strong>简体中文</strong></p>
 </div>
 
-> **Ticktoon 3.0 是一次破坏性重写。** 2.x 的 scene API 和项目结构与 3.0 不兼容。本 README 介绍 TypeScript 影片项目与 CLI 工作流；详见 [3.0 更新说明](https://github.com/ticktoon/ticktoon/blob/main/docs/release-3.0.zh-CN.md)。
-
-**Ticktoon 是面向 AI 创作的 Canvas 原生视频渲染引擎。**
-
-一条绝对时间线，一个 `tick(frame)`。Ticktoon 将 Canvas 帧直接送入编码器，并在浏览器内导出 MP4 视频。
-
-Ticktoon 适合用代码创作视频，也适合需要逐帧控制画面、让预览与导出共用同一渲染路径的浏览器应用。
+<br>
 
 <p align="center">
-  <a href="https://ticktoon.github.io/ticktoon/#demo"><img alt="观看演示" src="https://img.shields.io/badge/%E6%BC%94%E7%A4%BA-%E8%A7%82%E7%9C%8B%E5%BD%B1%E7%89%87-27C9A5?style=for-the-badge&amp;logo=youtube&amp;logoColor=white" height="32"></a>
+  <a href="https://ticktoon.github.io/ticktoon/homepage/">
+    <img src="assets/ticktoon_studio.jpg" alt="Ticktoon 工作台截图" width="100%">
+  </a>
 </p>
 
-**Showcase** —— 这支电影感示例结合了 Canvas、Three.js、GLB、中文排版和代码合成音频（[影片源码](https://github.com/ticktoon/ticktoon/tree/main/showcases/cinematic-demo)）：
-
-[![Ticktoon 电影感示例](https://raw.githubusercontent.com/ticktoon/ticktoon/main/homepage/assets/poster.jpg)](https://ticktoon.github.io/ticktoon/#demo)
+<p align="center"><sub>Ticktoon 工作台</sub></p>
 
 ## 快速开始
 
+需要 **Node 22+** 和 **Chrome**。无需外部 FFmpeg、bundler 或开发服务器。
+
 ```bash
-npx ticktoon@next init my-film --open        # 创建项目并打开编辑器
-npx ticktoon@next shot 1.2 4.6 --project ./my-film
-npx ticktoon@next render --project ./my-film # 导出 MP4
+npx ticktoon init my-film --open
 ```
 
-`init [dir]` 默认初始化当前目录并使用小型 `starter` 模板；加 `--template intro` 可使用更完整的项目宣传片骨架。`workbench [dir]` 接受项目路径，`shot` / `sheet` / `render` /
-`feedback` 接受 `--project <dir>`。上面的命令停留在父目录，因此保留 `@next`，避免 npx 解析到
-2.x 的 `latest`；执行 `cd my-film` 后，项目本地安装的 3.x 会让 `npx ticktoon` 使用正确版本，
-路径参数也可以省略。
+一条命令完成项目创建、依赖安装并打开工作台。把 `my-film` 换成 `.`，可在当前空目录初始化。
 
-需要 Node 22+ 和 Chrome。一部影片就是一个函数 —— `export function tick(frame)`；CLI 自带渲染页面和本地回环服务，无需配置 bundler、开发服务器或页面入口约定。`AGENTS.md` 是 agent 在编写影片前阅读的创作契约。
+## 为什么是 Ticktoon
 
-`workbench` 提供播放、时间轴、圈注、截帧和导出。第一次执行 `shot` / `sheet` 时，如果 workbench 没运行，Ticktoon 会自动后台启动并保留它，让后续截图和 `render` 复用热页面、本地服务与编译结果；通常不需要手动启动。`render` 只复用已有 workbench，不会主动创建常驻进程；`feedback` 只读写圈注文件，不需要浏览器。人要审片时也可以显式运行 `npx ticktoon workbench` 或加 `--detach`。`npx ticktoon close` 会停止当前 active workbench 并关闭浏览器。
+| | |
+|---|---|
+| **01 / 绝对时间，逐帧确定**<br>所有画面由 `frame / fps` 推导。Seek、截帧和导出求值同一帧。 | **02 / Canvas + Three.js**<br>自由组合 2D 绘制、WebGL 图层、GLB 模型、字体、图片、视频和数据素材。 |
+| **03 / 直接编码为 MP4**<br>Canvas 帧直接进入 WebCodecs 与 MP4 muxer，不做 DOM 截图，也不需要逐帧图片序列。 | **04 / 为创作与 Agent 设计**<br>工作台提供播放、时间轴、圈注和导出；`AGENTS.md`、资源类型与编译诊断让 Agent 能自查和修复。 |
 
-### 用于 Agent 平台
+## 一个文件夹，就是一部影片
 
-如果 Agent 能读写文件并执行 Node 22+ 命令，就不需要单独安装 skill 或 MCP server。初始化后让它阅读 `AGENTS.md`，先用项目的 `check` 脚本做类型与多文件合成编译检查，再用 `shot`、`render` 自查和出片。第一次截图会自动启动并保留 workbench，Agent 不需要自己运行前台常驻命令或管理后台进程。如果平台不会自动加载 `AGENTS.md`，把该文件加入项目指令即可。如果平台不能执行本地 shell 和 Chrome，则需要用一层很薄的工具/MCP 包装调用 CLI，或放到具备这些条件的机器上渲染。
+```text
+my-film/
+├─ film.ts              # 唯一影片入口
+├─ scenes/              # 普通绘制函数，按时间组织画面
+├─ assets/              # 图片、字体、音频、视频、GLB、数据
+├─ ticktoon.json        # 尺寸、fps、时长、资源声明
+├─ timeline.json        # 文件音频与字幕 cues
+└─ AGENTS.md            # Agent 创作契约
+```
 
-脚手架里的 `film.ts`、配色和旁白都是可运行的 demo。若目标视频不应沿用 Ticktoon 官方示例的外观，要明确给出风格要求，并要求 Agent 替换 demo，而不是只改几句文案。
+没有 scene 生命周期、页面入口约定或独立前端工程。文件组织、import 和转场由普通 TypeScript 代码负责，运行时始终是一条绝对时间线。
 
-## 能做什么
+## 如何使用
 
-**画面就是绝对时间函数画出的 Canvas 帧。** 影片工厂只求值一次，之后每帧调用 `tick(frame)`，在同一张 Canvas 上绘制并返回。可以用 helper 函数按图层或行为组织代码，但它们共享同一个全局 `api.t`；没有场景局部时钟，也没有 setup/dispose 生命周期。
-
-**需要立体感？加一个 3D 图层。** 注入 three.js，通过 `api.three(key)` 创建图层，并根据绝对时间更新相机、对象和 uniform。所有图层共用一个 WebGLRenderer，并合成到 2D Canvas 视频流中。
-
-**资源在帧代码中同步读取。** 在 `tick` 内按名称读取图片、原始数据和解码后的视频帧。资源缺失时，引擎在同步帧路径之外加载资源，然后重试同一帧；有界缓存让任意跳转切实可行。
-
-**各层级结构保持一致** —— 一个上下文、一个全局帧坐标，以及普通绘制函数。文件组织、import 和分派都属于源码层职责，运行时始终是一个简单的执行单元。
-
-## 核心优势
-
-- **轻量** —— 不依赖外部 FFmpeg 或平台专属 compositor 二进制；具备 Canvas 与 WebCodecs 的浏览器环境即可。
-- **专注** —— 引擎只负责把时间转换为帧；风格包、配音和成片工作流位于上层，工作台是同一协议之上的查看与审阅界面。
-- **高效** —— 每帧只调用一次，渲染结果直接进入编码器：没有 DOM / 页面截图、进程跳转或中间转码，导出耗时主要就是编码耗时。
+* **手动创作：** 编辑 `film.ts` 和 `scenes/`，运行 `npx ticktoon reload`，即可在工作台预览、圈注并导出 MP4。
+* **Agent 平台：** 先对 Agent 说“帮我执行 `npx ticktoon init my-film --open`”，然后直接提需求：“用 Ticktoon 制作 xxx”。
 
 ## 与其他工具的区别
 
@@ -78,19 +77,35 @@ npx ticktoon@next render --project ./my-film # 导出 MP4
 |---|---|---|
 | **Remotion** | React / DOM | 页面截图，或将 DOM 重绘到 Canvas 后编码 |
 | **HyperFrames** | HTML / CSS | 逐帧截图后编码 |
-| **Ticktoon** | 单部影片，绝对时间的 Canvas 代码 | `tick(frame)` 直接产生 Canvas 帧并送入编码 |
+| **Ticktoon** | 一个 TypeScript 影片项目，一条绝对时间线 | `tick(frame)` 直接产生 Canvas 帧并送入编码 |
 
 ## 文档
 
 - **3.0 更新说明：** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/release-3.0.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/release-3.0.zh-CN.md)
 - **引擎使用与安装：** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.zh-CN.md)
 - **内部实现与资源模型：** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/internals.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/internals.zh-CN.md)
+- **Agent 创作契约：** [`templates/shared/AGENTS.md`](templates/shared/AGENTS.md)
+- **本地开发：** [CONTRIBUTING.md](CONTRIBUTING.md)
 - **协议类型：** [`src/protocol.ts`](src/protocol.ts)（仓库源码；npm 包内为 `dist/protocol.d.ts`）
 - **多文件编译器与 source map 诊断：** `ticktoon/compiler`
 
-协议版本为 `3.0`，加载时校验。引擎仍专注于 Canvas 渲染内核；风格包、配音、字幕和成片工作流属于更上层的职责。
+## 命令速查
 
-本包提供用于预览、截帧和导出的项目工作台。风格包、配音、字幕和成片工作流不包含在本包中；未来若增加创作层，也应保持轻量，并基于 `ticktoon` API 及其工作台构建。
+| 命令 | 用途 |
+| --- | --- |
+| `npx ticktoon init [dir]` | 创建或刷新项目；省略 `dir` 时使用当前目录。`--open` 打开工作台，`--template intro` 使用更完整的宣传片骨架。 |
+| `npx ticktoon <项目名>` | `init <项目名>` 的简写。 |
+| `npx ticktoon workbench [dir]` | 打开项目工作台；`--detach` 在后台启动并返回 URL。 |
+| `npx ticktoon reload` | 重新编译并刷新当前工作台；修改代码后使用。 |
+| `npx ticktoon shot <时间...>` | 截取指定时间的 PNG，写入 `.ticktoon/shots/`。 |
+| `npx ticktoon sheet [时间...]` | 生成联系表；常用参数为 `--evenly 5` 和 `--columns 3`。 |
+| `npx ticktoon render` | 渲染整片并导出 MP4；用 `--out out/film.mp4` 指定输出路径。 |
+| `npx ticktoon compile [dir]` | 执行多文件合成编译与资源检查，不启动浏览器；`--out film.js` 可输出合成结果。 |
+| `npx ticktoon feedback` | 列出未处理圈注；`--json` 输出 JSON。`resolve` / `dismiss` / `delete <id>` 处理指定圈注。 |
+| `npx ticktoon close` | 停止当前工作台并关闭宿主浏览器。 |
+| `npm run check` | 在项目内执行 TypeScript 类型检查和多文件编译。 |
+
+`shot`、`sheet`、`render`、`compile` 和 `feedback` 可用 `--project <dir>` 指定项目；在项目目录内运行时可以省略。首次 `shot` / `sheet` 会自动启动并复用后台工作台，`render` 复用已有工作台。完整参数可运行 `npx ticktoon --help` 查看。
 
 ## 许可证
 

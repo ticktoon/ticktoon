@@ -1,6 +1,6 @@
 {
   "name": "ticktoon",
-  "version": "3.0.0-beta.5",
+  "version": "3.0.0",
   "license": "Apache-2.0",
   "type": "module",
   "description": "Deterministic frame engine for LLM-authored video",
@@ -17,7 +17,7 @@
     "type": "git",
     "url": "git+https://github.com/ticktoon/ticktoon.git"
   },
-  "homepage": "https://github.com/ticktoon/ticktoon#readme",
+  "homepage": "https://ticktoon.github.io/ticktoon/homepage/",
   "bugs": {
     "url": "https://github.com/ticktoon/ticktoon/issues"
   },
@@ -48,12 +48,12 @@
     }
   },
   "files": [
+    "assets/ticktoon_studio.jpg",
     "bin",
     "dist",
     "docs",
     "workbench",
-    "templates",
-    "assets/demo-narration"
+    "templates"
   ],
   "bin": {
     "ticktoon": "bin/ticktoon.mjs"

@@ -1,6 +1,6 @@
 # Ticktoon 3.0 更新说明
 
-**状态：** `3.0.0-beta.5`，npm `next` 标签上的预发布版本，协议版本 `3.0`。在 3.0 正式提升前，`latest` 仍是 2.x。
+**状态：** Ticktoon 3.0，协议版本 `3.0`。
 
 **读者：** 评估 3.0 或从 2.x 升级的用户。这是版本变更说明，不是创作指南或 API 手册；写影片看项目里的 `AGENTS.md`，查 API 看[引擎使用](engine.zh-CN.md)。
 
@@ -11,8 +11,8 @@ Ticktoon 3.0 是一次破坏性重写：移除 scene 和场景生命周期，运
 ### 项目模式：一个文件夹就是一部影片
 
 ```bash
-npx ticktoon@next init my-film
-npx ticktoon@next workbench ./my-film
+npx ticktoon init my-film
+npx ticktoon workbench ./my-film
 ```
 
 项目结构：

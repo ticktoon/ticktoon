@@ -29,7 +29,7 @@ function variantTemplate(template: ProjectTemplate, file: string): string {
 
 const INTRO_NARRATION = ['01', '02', '03', '04'].map((index) => ({
   name: `assets/audio/narration/line-${index}.mp3`,
-  url: new URL(`../../assets/demo-narration/line-${index}.mp3`, import.meta.url),
+  url: new URL(`../../templates/intro/assets/audio/narration/line-${index}.mp3`, import.meta.url),
 }));
 const VOICE_SCRIPT = new URL('../../templates/shared/scripts/voice.mjs', import.meta.url);
 const EDGE_TTS_SCRIPT = new URL('../../templates/shared/scripts/edge-tts.mjs', import.meta.url);
@@ -90,11 +90,14 @@ async function packageVersion(): Promise<string> {
 
 function runNpmInstall(dir: string): Promise<boolean> {
   return new Promise((resolve) => {
-    const child = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund'], {
-      cwd: dir,
-      stdio: 'ignore',
-      shell: process.platform === 'win32',
-    });
+    const win32 = process.platform === 'win32';
+    const child = spawn(
+      win32 ? (process.env.ComSpec ?? 'cmd.exe') : 'npm',
+      win32
+        ? ['/d', '/s', '/c', 'npm', 'install', '--no-audit', '--no-fund']
+        : ['install', '--no-audit', '--no-fund'],
+      { cwd: dir, stdio: 'ignore', windowsHide: true },
+    );
     child.on('error', () => resolve(false));
     child.on('exit', (code) => resolve(code === 0));
   });

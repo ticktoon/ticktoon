@@ -8,12 +8,12 @@ This is the Ticktoon 3.0 usage guide. Protocol fields are authoritative in [`dis
 
 ## 1. Install and environment
 
-Ticktoon 3.0 is currently a prerelease on the `next` tag:
+Install Ticktoon 3.0:
 
 ```bash
-npm install ticktoon@next
+npm install ticktoon
 # or scaffold a new project folder:
-npx ticktoon@next init my-film
+npx ticktoon init my-film
 ```
 
 - Rendering and export run in the browser and require Canvas and WebCodecs. Chrome 120+ is the verified baseline.
@@ -41,10 +41,10 @@ my-film/
 ```
 
 ```bash
-npx ticktoon@next init my-film
-npx ticktoon@next workbench ./my-film
-npx ticktoon@next shot 1.2 4.6 --project ./my-film
-npx ticktoon@next render --project ./my-film --out ./my-film/out/film.mp4
+npx ticktoon init my-film
+npx ticktoon workbench ./my-film
+npx ticktoon shot 1.2 4.6 --project ./my-film
+npx ticktoon render --project ./my-film --out ./my-film/out/film.mp4
 
 cd my-film
 npm run voice -- --write
@@ -56,7 +56,7 @@ npm run voice -- --write
 - The page can save the current frame and export MP4 directly; CLI `shot` / `render` remain the agent and automation interface.
 - Shots default to `<project>/.ticktoon/shots`; CLI exports default to `<project>/.ticktoon/exports`. Use `sheet --evenly 5` to sample the film duration automatically, or pass explicit times.
 - `npx ticktoon init` on an existing project refreshes generated files such as `ticktoon.resources.d.ts` without overwriting authored film/config files.
-- Only one project workbench is active at a time; opening another project stops the previous editor service. The first `shot` / `sheet` auto-starts a detached workbench if none is live and leaves it running; later captures and `render` reuse its warm page. `render` itself does not create one. You can also run `workbench [dir]` in the foreground or with `--detach`; `close` stops the active workbench and browser, and also clears stale state. `feedback` is file-only. Commands resolve an explicit `--project`, then the current directory, then the active workbench. Until 3.0 is promoted to `latest`, keep `@next` in npx commands run from the parent directory; inside an installed project, `npx ticktoon` uses the local 3.x dependency.
+- Only one project workbench is active at a time; opening another project stops the previous editor service. The first `shot` / `sheet` auto-starts a detached workbench if none is live and leaves it running; later captures and `render` reuse its warm page. `render` itself does not create one. You can also run `workbench [dir]` in the foreground or with `--detach`; `close` stops the active workbench and browser, and also clears stale state. `feedback` is file-only. Commands resolve an explicit `--project`, then the current directory, then the active workbench. Inside an installed project, `npx ticktoon` uses the project-local 3.x dependency.
 - `narration.txt` holds one caption per line. `npm run voice -- --write` uses the built-in Node Edge TTS client (only the `ws` transport dependency) to synthesize `assets/audio/narration/` and replace narration audio plus cues in `timeline.json`. Edge returns real word boundaries; characters inside each word are distributed evenly. The `intro` template ships a narration track; the minimal `starter` template leaves audio empty, so voice generation is optional.
 
 See sections 5 and 6 for project resources, audio, and cues.

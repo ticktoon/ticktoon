@@ -67,9 +67,9 @@ npm run smoke
 npm pack
 mkdir -p /tmp/ticktoon-pack && cd /tmp/ticktoon-pack
 npm init -y
-npm install /path/to/ticktoon-3.0.0-beta.5.tgz
+npm install /path/to/ticktoon-3.0.0.tgz
 ./node_modules/.bin/ticktoon init film --no-install
 cd film
-npm install /path/to/ticktoon-3.0.0-beta.5.tgz
+npm install /path/to/ticktoon-3.0.0.tgz
 npx ticktoon workbench
 ```

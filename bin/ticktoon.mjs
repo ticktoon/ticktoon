@@ -127,12 +127,12 @@ function printAccessCard(dir, film) {
     '  api.THREE  api.renderer  api.three(key, opts)  api.model(src, opts)',
     "  audio.sfx('pcm', { data, rate, gain, pan, loop, dur })",
     '  timeline.json                        文件音频（BGM/旁白）与字幕 cues',
-    '  多文件：film.ts 组合 ./components 与 ./lib；文件不是独立 scene，不各自计时',
-    "  GLB：api.model('assets/scene.glb', opts) 直接传路径，无需 resources 声明",
+    '  多文件：film.ts 调度 scenes/scene1.ts、scene2.ts；共享同一 ctx/api/audio',
+    "  GLB：api.model('assets/glb/scene.glb', opts) 直接传路径，无需 resources 声明",
     '',
     '  npm run check                       类型 + 多文件合成编译，不启动浏览器',
     '  npx ticktoon shot 0.5 3 7.5         自查，出 PNG',
-    '  npx ticktoon sheet 0 2 4 6 8 --columns 3',
+    '  npx ticktoon sheet --evenly 5 --columns 3',
     '  npx ticktoon render --out out/film.mp4',
     '  npx ticktoon reload                改完代码后主动刷新编辑器',
     '  npx ticktoon workbench             打开编辑器（首次 shot/sheet 也会自动预热）',
@@ -277,7 +277,7 @@ async function detachWorkbench(dir, options = {}) {
     const state = await readWorkbenchState(dir);
     if (state) {
       if (!options.silent) {
-        process.stdout.write(`工作台已启动  ${state.url}\n  pid ${state.pid}\n  日志 ${logPath}\n  停止 npx ticktoon close\n`);
+        process.stdout.write(`工作台已启动  ${state.url}\n  pid ${state.pid}\n  日志 ${logPath}\n  停止 npx ticktoon close（任意目录）\n`);
       }
       return state;
     }

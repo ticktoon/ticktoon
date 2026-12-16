@@ -8,12 +8,12 @@
 
 ## 1. 安装与环境
 
-Ticktoon 3.0 当前是 `next` 标签上的预发布版本：
+安装 Ticktoon 3.0：
 
 ```bash
-npm install ticktoon@next
+npm install ticktoon
 # 或者新建一个项目文件夹：
-npx ticktoon@next init my-film
+npx ticktoon init my-film
 ```
 
 - 运行时是浏览器：需要 Canvas 和 WebCodecs，Chrome 120+ 是验证基准。
@@ -41,10 +41,10 @@ my-film/
 ```
 
 ```bash
-npx ticktoon@next init my-film
-npx ticktoon@next workbench ./my-film
-npx ticktoon@next shot 1.2 4.6 --project ./my-film
-npx ticktoon@next render --project ./my-film --out ./my-film/out/film.mp4
+npx ticktoon init my-film
+npx ticktoon workbench ./my-film
+npx ticktoon shot 1.2 4.6 --project ./my-film
+npx ticktoon render --project ./my-film --out ./my-film/out/film.mp4
 
 cd my-film
 npm run voice -- --write
@@ -56,7 +56,7 @@ npm run voice -- --write
 - 页面内可以直接保存当前帧、导出 MP4；命令行 `shot` / `render` 仍然用于 Agent 和自动化。
 - 截图默认写到 `<项目根>/.ticktoon/shots`，命令行导出默认写到 `<项目根>/.ticktoon/exports`。`sheet --evenly 5` 可按片长自动取 5 帧，也可以显式传入时间点。
 - 对已有项目执行 `npx ticktoon init` 会刷新 `ticktoon.resources.d.ts` 等生成物，但不会覆盖已编写的 film/config。
-- 同一时刻只有一个 active 项目工作台；打开另一个项目会停止旧编辑器服务。第一次 `shot` / `sheet` 没有 live workbench 时会自动后台启动并保留，后续截图和 `render` 复用热页面；`render` 自身不会主动创建。也可以显式运行 `workbench [dir]`（前台）或 `--detach`；`close` 停止当前 workbench 和浏览器，并清理失效状态。`feedback` 只读写圈注文件。命令依次使用显式 `--project`、当前目录项目、当前 active workbench。3.0 提升为 `latest` 前，在父目录运行的 npx 命令要保留 `@next`；进入已安装依赖的项目后，`npx ticktoon` 会使用本地 3.x。
+- 同一时刻只有一个 active 项目工作台；打开另一个项目会停止旧编辑器服务。第一次 `shot` / `sheet` 没有 live workbench 时会自动后台启动并保留，后续截图和 `render` 复用热页面；`render` 自身不会主动创建。也可以显式运行 `workbench [dir]`（前台）或 `--detach`；`close` 停止当前 workbench 和浏览器，并清理失效状态。`feedback` 只读写圈注文件。命令依次使用显式 `--project`、当前目录项目、当前 active workbench。进入已安装依赖的项目后，`npx ticktoon` 会优先使用项目本地的 3.x。
 - `narration.txt` 一行一句旁白/字幕。`npm run voice -- --write` 用内置的 Node Edge TTS 客户端（仅依赖 `ws`）生成 `assets/audio/narration/`，并替换 `timeline.json` 里的旁白和 cues。Edge 返回真实词边界，词内字符均分。`intro` 模板自带旁白；精简的 `starter` 模板音频为空，是否生成旁白由项目决定。
 
 项目模式的资源、音频和字幕配置见第 5、6 节。

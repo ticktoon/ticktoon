@@ -1,9 +1,9 @@
 # ticktoon 项目
 
 影片由 `film.ts` 和 `scenes/` 下的普通绘制函数组成，最终编译成一个 `tick(frame)`。
-没有独立 Scene 生命周期、场景时钟或组件树；文件音频和字幕 cues 统一放在 `timeline.json`。
+没有独立 Scene 生命周期、场景时钟或组件树；文件音频和字幕 cues 统一放在 `timeline.json`。字幕是否逐字、横屏或竖屏、位置和视觉样式由素材能力与用户 brief 决定，不要设成固定限制。
 
-starter 中的标题和提示文字只是占位内容。根据用户的主题、素材和风格 brief 替换它们，不要把占位文案当成成片要求。
+`starter/scenes/scene1.ts` 故意不提供配色、排版、装饰或动画默认值。根据用户的主题、素材和风格 brief 建立视觉，不要从示例项目照搬风格。
 
 ## 命令与默认工作流
 
@@ -215,9 +215,49 @@ api.model('assets/glb/scene.glb', {
 ```
 
 - `duration` 可省略，默认到影片结尾。
-- cue 的 `chars` 可省略；需要逐字高亮时再提供。
+- `chars` 保存逐字时间，内置 `voice --write` 默认生成；没有 `chars` 的 cue 使用整句字幕。是否采用逐字效果以及字幕排版由 TTS 能力和用户 brief 决定。
 - 代码当场合成的声音使用 `audio.sfx('pcm', { data, rate, gain, pan, loop, dur })`。
 - 不要用 `api.data()` 读音频文件自行解码；文件音频统一走 `timeline.json`。
+
+### 字幕与逐字高亮
+
+内置 `voice --write` 会为 cues 生成 `chars`，因此这条路径可以直接做逐字高亮。其他 TTS、手写 cues 或不含 `chars` 的素材没有逐字时间，按整句字幕处理即可，不要伪造或均分字符时间。
+
+是否逐字、是否多行、横屏或竖屏、放在底部还是其他位置，都由用户要求和画面构图决定；不要把某一种字幕样式当成强制规则。用户没有明确要求时，优先采用与旁白资源匹配、清晰易读的形式。
+
+需要逐字高亮时，在 `film.ts` 的场景绘制之后调用 `drawCaptions()`。下面是最小参考实现；没有 `chars` 的分支绘制整句，字号、颜色、位置和排版按 brief 调整：
+
+```ts
+function drawCaptions(): void {
+  const cue = api.cues.find((c) => api.t >= c.start && api.t <= c.end);
+  if (!cue) return;
+
+  ctx.font = '42px "Microsoft YaHei", sans-serif';
+  ctx.textBaseline = 'middle';
+
+  if (cue.chars.length === 0) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(232, 242, 255, 1)';
+    ctx.fillText(cue.text, api.W / 2, api.H * 0.86);
+    return;
+  }
+
+  const chars = [...cue.text];
+  ctx.textAlign = 'left';
+  const widths = chars.map((ch) => ctx.measureText(ch).width);
+  let x = api.W / 2 - widths.reduce((a, b) => a + b, 0) / 2;
+
+  for (let i = 0; i < chars.length; i += 1) {
+    const start = cue.chars[i]!.start;
+    ctx.fillStyle = api.t >= start
+      ? 'rgba(232, 242, 255, 1)'
+      : 'rgba(232, 242, 255, 0.28)';
+
+    ctx.fillText(chars[i]!, x, api.H * 0.86);
+    x += widths[i]!;
+  }
+}
+```
 
 `narration.txt` 一行一句旁白，对应一条字幕。voice 脚本是便捷工具，不是引擎能力；**不要为了使用它而通读或修改 `scripts/voice.mjs` / `scripts/edge-tts.mjs` 的实现**。
 

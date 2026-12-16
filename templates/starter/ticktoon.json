@@ -3,7 +3,7 @@
   "height": 1080,
   "fps": 30,
   "duration": 10,
-  "background": "#050814",
+  "background": "#000000",
   "seed": 1,
   "entry": "film.ts",
   "timeline": "timeline.json",
