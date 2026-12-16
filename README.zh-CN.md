@@ -29,7 +29,7 @@
 
 <p align="center">
   <a href="https://ticktoon.github.io/ticktoon/homepage/">
-    <img src="assets/ticktoon_studio.jpg" alt="Ticktoon 工作台截图" width="100%">
+    <img src="https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon_studio.jpg" alt="Ticktoon 工作台截图" width="100%">
   </a>
 </p>
 
