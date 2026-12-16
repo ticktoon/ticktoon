@@ -27,10 +27,31 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Upload homepage artifact
+      - name: Assemble Pages site
+        run: |
+          mkdir -p _site/homepage
+          cp -R homepage/. _site/homepage/
+          touch _site/.nojekyll
+
+      - name: Add root redirect
+        run: |
+          cat > _site/index.html <<'EOF'
+          <!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta http-equiv="refresh" content="0; url=homepage/">
+            <link rel="canonical" href="homepage/">
+            <title>Ticktoon</title>
+          </head>
+          <body><a href="homepage/">Ticktoon homepage</a></body>
+          </html>
+          EOF
+
+      - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: homepage
+          path: _site
 
       - name: Deploy to GitHub Pages
         id: deployment
