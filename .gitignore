@@ -4,8 +4,10 @@ logs
 node_modules
 dist
 *.local
-.claude/settings.local.json
 .npmrc
+
+# Host browser shots and local state
+.ticktoon/
 
 # Editor directories and files
 .vscode/*
@@ -17,3 +19,11 @@ dist
 *.njsproj
 *.sln
 *.sw?
+
+# Local working notes
+notes/
+
+# Local test projects
+playground/
+workbench/
+.claude/

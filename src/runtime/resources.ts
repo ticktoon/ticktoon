@@ -1,5 +1,6 @@
-import type { ClipResource } from '../protocol.js';
-import { asTicktoonError } from './errors.js';
+import type { FilmResource } from '../protocol.js';
+import { AssetPending } from './asset-pending.js';
+import { asTicktoonError, TicktoonError } from './errors.js';
 import { ResourcePool, type ResourcePoolOptions } from './resource-pool.js';
 
 export { ResourcePool, fontBytes } from './resource-pool.js';
@@ -8,70 +9,88 @@ export type { DataLoader, FontLoader, ImageLoader, ResourcePoolOptions, Resource
 /** Video resources are descriptors only: decoding belongs to the host's frame sources. */
 export interface VideoResourceRef {
   src: string;
-  start: number;
 }
 
-/** Loaders belong to the shared pool, not to a single scene. */
+/** Loaders belong to the pool the film shares with its host. */
 export type ResourceStoreOptions = ResourcePoolOptions;
 
 /**
- * Per-scene view of the shared pool. Declaring is synchronous and free; nothing
- * is fetched until acquire() runs, which is what makes loading lazy per scene.
+ * The film's view of the shared pool. Declaring is synchronous and free; fonts
+ * are prepared up front, while images and data load on first use inside tick.
  */
 export class ResourceStore {
-  private readonly byName = new Map<string, ClipResource>();
+  private readonly byName = new Map<string, FilmResource>();
   private readonly videos = new Map<string, VideoResourceRef>();
   private readonly pool: ResourcePool;
-  private readonly sceneId: string;
-  private pending: Promise<void> | null = null;
+  private preparingFonts: Promise<void> | null = null;
   private disposed = false;
 
-  constructor(pool: ResourcePool, sceneId: string) {
+  constructor(pool: ResourcePool) {
     this.pool = pool;
-    this.sceneId = sceneId;
   }
 
-  /** Validates and records names only. Call acquire() before the scene runs. */
-  declare(resources: ClipResource[] | undefined): void {
-    if (this.disposed) throw new Error(`Resource store for scene ${this.sceneId} is disposed`);
+  /** Validates and records names only. */
+  declare(resources: FilmResource[] | undefined): void {
+    if (this.disposed) throw new Error('Resource store is disposed');
     const entries = resources ?? [];
-    assertUniqueNames(entries, this.sceneId);
+    assertUniqueNames(entries);
     for (const resource of entries) {
       if (resource.type === 'video') {
-        this.videos.set(resource.name, { src: resource.src, start: resource.start ?? 0 });
+        this.videos.set(resource.name, { src: resource.src });
         continue;
       }
       this.byName.set(resource.name, resource);
     }
   }
 
-  /** Idempotent. Concurrent callers wait on the same load. */
-  acquire(): Promise<void> {
-    if (this.pending) return this.pending;
-    if (this.disposed) return Promise.reject(new Error(`Resource store for scene ${this.sceneId} is disposed`));
-    this.pending = Promise.all(
-      [...this.byName.values()].map((resource) => this.pool.acquire(resource, this.sceneId)),
+  /** Fonts must be resident before text is drawn; they stay for the film's lifetime. */
+  prepare(): Promise<void> {
+    if (this.preparingFonts) return this.preparingFonts;
+    if (this.disposed) return Promise.reject(new Error('Resource store is disposed'));
+    const loading = Promise.all(
+      [...this.byName.values()]
+        .filter((resource) => resource.type === 'font')
+        .map((resource) => this.pool.acquire(resource)),
     ).then(() => undefined);
-    return this.pending;
+    this.preparingFonts = loading.catch((error) => {
+      this.preparingFonts = null;
+      throw error;
+    });
+    return this.preparingFonts;
   }
 
-  image(name: string): CanvasImageSource | null {
-    const resource = this.byName.get(name);
-    return resource ? this.pool.image(resource.src) : null;
+  image(name: string): CanvasImageSource {
+    const resource = this.require(name, 'image');
+    const value = this.pool.image(resource.src);
+    if (value === null) throw this.pending(resource);
+    return value;
   }
 
-  font(name: string): FontFace | null {
-    const resource = this.byName.get(name);
-    return resource ? this.pool.font(resource.src) : null;
+  data(name: string): Uint8Array {
+    const resource = this.require(name, 'data');
+    const value = this.pool.data(resource.src);
+    if (value === null) throw this.pending(resource);
+    return value;
   }
 
-  data(name: string): Uint8Array | null {
-    const resource = this.byName.get(name);
-    return resource ? this.pool.data(resource.src) : null;
+  /** Async loader used by model-group build functions, which run outside a frame. */
+  async loadDataSource(src: string): Promise<Uint8Array> {
+    const resource: FilmResource = { type: 'data', name: src, src };
+    await this.pool.acquire(resource);
+    const value = this.pool.data(src);
+    if (!value) throw new TicktoonError(`Data resource "${src}" did not load`, { resourceId: src });
+    return value;
   }
 
-  video(name: string): VideoResourceRef | null {
-    return this.videos.get(name) ?? null;
+  video(name: string): VideoResourceRef {
+    const ref = this.videos.get(name);
+    if (!ref) throw new TicktoonError(`Unknown video resource "${name}"`, { resourceId: name });
+    return ref;
+  }
+
+  /** Give the LRU a chance to evict only after a complete frame was drawn. */
+  endFrame(): void {
+    if (!this.disposed) this.pool.trim();
   }
 
   dispose(): void {
@@ -80,15 +99,33 @@ export class ResourceStore {
     this.byName.clear();
     this.videos.clear();
   }
+
+  private require(name: string, type: FilmResource['type']): FilmResource {
+    const resource = this.byName.get(name);
+    if (!resource) {
+      throw new TicktoonError(`Unknown ${type} resource "${name}"`, { resourceId: name });
+    }
+    if (resource.type !== type) {
+      throw new TicktoonError(`Resource "${name}" is not a ${type}`, { resourceId: name });
+    }
+    return resource;
+  }
+
+  private pending(resource: FilmResource): AssetPending {
+    const ready = this.pool.acquire(resource);
+    // The player normally awaits this. Avoid an unhandled rejection if a direct
+    // synchronous tick caller catches AssetPending but never waits for it.
+    ready.catch(() => {});
+    return new AssetPending(resource.name, ready);
+  }
 }
 
-function assertUniqueNames(resources: ClipResource[], sceneId: string): void {
+function assertUniqueNames(resources: FilmResource[]): void {
   const names = new Set<string>();
   for (const resource of resources) {
     const key = `${resource.type}:${resource.name}`;
     if (names.has(key)) {
       throw asTicktoonError(new Error(resource.name), `Duplicate ${resource.type} resource name`, {
-        sceneId,
         resourceId: resource.name,
       });
     }

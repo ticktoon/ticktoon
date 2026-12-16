@@ -1,146 +1,355 @@
-# Ticktoon 引擎使用
+# Ticktoon 3.0 引擎使用
 
 [English](engine.md) | **简体中文**
 
-本文面向在自己的浏览器应用中集成 Ticktoon 的开发者，覆盖安装、逐帧渲染、MP4 导出和预览接入。完整字段以[内容协议](spec/v1.0.zh-CN.md)为准；架构与实现细节见[设计与实现](internals.zh-CN.md)。
+**读者：** 想把 Ticktoon 集成进自有浏览器应用、或需要 Player / 导出 / 编译器 API 的开发者。如果你只是用 CLI 写影片，请读项目生成的 `AGENTS.md`；它的源文件是 [`templates/shared/AGENTS.md`](../templates/shared/AGENTS.md)，也是面向 Agent 的唯一创作指南。本文侧重嵌入和宿主集成，普通影片创作不必读。
+
+本文是 Ticktoon 3.0 的使用说明。协议字段以 [`dist/protocol.d.ts`](../dist/protocol.d.ts) 为准；内部结构和缓存模型见[设计与实现](internals.zh-CN.md)；版本变化见 [3.0 更新说明](release-3.0.zh-CN.md)。
 
 ## 1. 安装与环境
 
+安装 Ticktoon 3.0：
+
 ```bash
 npm install ticktoon
+# 或者新建一个项目文件夹：
+npx ticktoon init my-film
 ```
 
-- 实际渲染与导出运行在浏览器中，需要 Canvas 与 WebCodecs；当前以 Chrome 120+ 为验证基准。
-- 从仓内源码构建需要 Node.js 20+。
-- Three.js 不随主入口打包；只有使用 3D 图层的场景才需要由宿主注入。
+- 运行时是浏览器：需要 Canvas 和 WebCodecs，Chrome 120+ 是验证基准。
+- 从仓库构建需要 Node.js 22+。
+- Three.js 不随主入口打包；使用 3D 时由宿主注入。
+- `ticktoon/compiler` 是 Node 专用编译与诊断入口，不进入浏览器运行时。
 
-如果只想使用完整的 AI 视频创作、配音、字幕和审片工作流，而不是自己集成引擎，请使用 [`ticktoon-skill`](https://github.com/ticktoon/ticktoon-skill)。
+## 2. 两种使用方式
 
-## 2. 运行 examples
+### 项目模式：主要入口
 
-[`examples`](../examples/) 是独立的示例包，包含一条完整 composition，以及播放、逐帧、拖动时间轴和浏览器内导出 MP4 的实现。
+一个项目是一个独立文件夹：
+
+```text
+my-film/
+  film.ts
+  ticktoon.json
+  timeline.json
+  narration.txt
+  assets/
+  scripts/voice.mjs
+  scripts/edge-tts.mjs
+  tsconfig.json
+  AGENTS.md
+```
 
 ```bash
-# 在引擎仓根目录构建 dist
-git clone https://github.com/ticktoon/ticktoon.git
-cd ticktoon
-npm install
-npm run build
+npx ticktoon init my-film
+npx ticktoon workbench ./my-film
+npx ticktoon shot 1.2 4.6 --project ./my-film
+npx ticktoon render --project ./my-film --out ./my-film/out/film.mp4
 
-# 启动示例
-cd examples
-npm install
-npm run dev
+cd my-film
+npm run voice -- --write
 ```
 
-打开 `http://localhost:5180`。核心文件：
+- 不需要 bundler、dev server 或手写页面。
+- `init [dir]` 默认初始化当前目录；非空且不是 Ticktoon 项目的目录会被拒绝。加 `--open` 会在初始化后后台启动 workbench 并打开编辑器。模板位于 `templates/`：`shared/` 存放 AGENTS、配置和脚本，`starter/`（默认）与 `intro/` 提供影片覆盖层；电影感案例放在 `showcases/`，不属于 init 模板。
+- 工作台在宿主浏览器的普通标签页中打开，负责播放、暂停、逐帧、seek，以及概览 / 音频 / 字幕 / 圈注侧栏。没有文件 watcher；改完代码运行 `npx ticktoon reload`，或让 `shot` / `render` 自动重新编译。
+- 页面内可以直接保存当前帧、导出 MP4；命令行 `shot` / `render` 仍然用于 Agent 和自动化。
+- 截图默认写到 `<项目根>/.ticktoon/shots`，命令行导出默认写到 `<项目根>/.ticktoon/exports`。`sheet --evenly 5` 可按片长自动取 5 帧，也可以显式传入时间点。
+- 对已有项目执行 `npx ticktoon init` 会刷新 `ticktoon.resources.d.ts` 等生成物，但不会覆盖已编写的 film/config。
+- 同一时刻只有一个 active 项目工作台；打开另一个项目会停止旧编辑器服务。第一次 `shot` / `sheet` 没有 live workbench 时会自动后台启动并保留，后续截图和 `render` 复用热页面；`render` 自身不会主动创建。也可以显式运行 `workbench [dir]`（前台）或 `--detach`；`close` 停止当前 workbench 和浏览器，并清理失效状态。`feedback` 只读写圈注文件。命令依次使用显式 `--project`、当前目录项目、当前 active workbench。进入已安装依赖的项目后，`npx ticktoon` 会优先使用项目本地的 3.x。
+- `narration.txt` 一行一句旁白/字幕。`npm run voice -- --write` 用内置的 Node Edge TTS 客户端（仅依赖 `ws`）生成 `assets/audio/narration/`，并替换 `timeline.json` 里的旁白和 cues。Edge 返回真实词边界，词内字符均分。`intro` 模板自带旁白；精简的 `starter` 模板音频为空，是否生成旁白由项目决定。
 
-- `examples/src/scenes.ts`：composition、场景代码、图片与字体资源。
-- `examples/src/main.ts`：`CanvasCompositor`、播放控制和 `exportComposition` 的完整调用。
+项目模式的资源、音频和字幕配置见第 5、6 节。
 
-## 3. composition 模型
+### 圈注反馈
 
-一份 composition 的顶层结构包括 `width`、`height`、`fps`、`duration`、`scenes` 和可选的 `audio`。
+工作台可以暂停在某一帧，用画笔圈出问题并写一句描述。保存后：
 
-- `scenes` 是有序、连续的满幅场景序列；每场使用场景相对时间，时长之和必须等于 composition 总时长。
-- `audio` 是绝对时间线上的扁平事件列表，不按场景切分。
-- 图片、字体、视频帧和原始数据文件通过场景的 `resources` 声明，在帧函数中按名称同步读取。数据以字节形式到达，引擎不解析。
-- 字幕、标题和其他叠加内容由上层编译进场景，不是额外的运行时轨道或图层类型。
-
-完整类型、资源字段和预览协议见 [Protocol v1.0](spec/v1.0.zh-CN.md)。
-
-## 4. 逐帧渲染
-
-```ts
-import { CanvasCompositor } from 'ticktoon';
-
-const compositor = new CanvasCompositor(composition);
-await compositor.ready; // 校验并预加载场景资源
-
-document.body.append(compositor.canvas);
-const frame = compositor.tick(3.25); // 同步绘制 3.25 秒处的画面
-
-// 不再需要预览时：
-compositor.dispose();
+```text
+.ticktoon/annotations.json
+.ticktoon/annotations/<id>.png
 ```
 
-注意：
+- 每条圈注包含时间、帧号、描述、归一化笔迹坐标和合成截图；
+- 状态为 `open` / `resolved` / `dismissed`；
+- Agent 用 `npx ticktoon feedback --json` 读取未处理项和截图路径；
+- 处理完用 `npx ticktoon feedback resolve <id>`，不要删除 `annotations.json`。
 
-- 调用 `tick(t)` 前必须等待 `compositor.ready`。
-- 每次 `tick(t)` 重绘同一个 Canvas；返回值就是该 Canvas，需要保留历史帧时应自行复制。
-- 时间 `t` 是 composition 的绝对时间，不是场景相对时间。
-- Three 注入、视频帧源、渲染比例和 canvas 工厂等选项见 [`CanvasCompositorOptions`](../src/compositor/canvas-compositor.ts)。
+圈注不是编辑器：不能拖动画面元素，也不会自动改代码。
 
-## 5. 导出 MP4
+### 直接浏览器集成
+
+如果你已经有自己的浏览器应用，也可以直接使用 `Player` 和 `exportFilm`：
 
 ```ts
-import { exportComposition } from 'ticktoon/io';
+import { Player } from 'ticktoon';
 
-const stream = await exportComposition(composition, {
+const player = new Player(film, { three });
+await player.ready;
+document.body.append(player.canvas);
+await player.renderAt(0);
+```
+
+这条路径不依赖 CLI、项目目录或工作台；`film` 是你自己构造并校验的 `Film` 对象。
+
+## 3. 影片模型
+
+一个 `Film` 包含：
+
+- `width`、`height`、`fps`、`duration`
+- `code`：编译后的 JavaScript 工厂体
+- 可选 `background`、`seed`、`cues`、`resources`、`audio`
+
+没有 scene 列表、场景起点或场景相对时间。全片只有一个绝对帧坐标：
+
+```text
+t = frame / fps
+```
+
+`code` 在 `ready` 后只求值一次，必须声明：
+
+```js
+function tick(frame) {
+  const t = api.t; // 全片绝对秒数
+  // 画当前帧
+}
+```
+
+顶层的 `const`、纯函数和设备句柄只建立一次。`api.frame`、`api.t`、随机数、图片/data/视频读取、`api.model` 和 `audio.sfx` 只能在帧执行期间使用。不要保存上一帧时间、局部进度或累计模拟状态。
+
+作者项目只支持 TypeScript：
+
+- 入口和本地模块使用 `.ts`；
+- `*.d.ts` 只用于声明，不参与打包；
+- `.js/.mjs/.mts/.cjs` 源码或 import 会被编译器拒绝，并给出改名修复。
+
+项目使用 `film.ts` 加 `scenes/scene1.ts`、`scene2.ts` 的结构。编译器把它们合成同一个 film，共享同一份 `ctx` / `api` / `audio`；场景只是普通绘制函数，不是运行时 Scene 对象、独立时钟或生命周期所有者。只有多个场景真正复用时才提取普通共享模块。完整创作规则见 [`templates/shared/AGENTS.md`](../templates/shared/AGENTS.md)。
+
+### 随机数
+
+`api.random()` 是一个**可重放的 `Math.random`**：零参数，每次调用返回下一个 `[0, 1)` 的数。每帧开始时游标归零，值由 `hash(seed, cursor)` 派生——没有时钟、没有全局序列。因此同一帧的第 n 次调用永远是同一个数，星星位置、粒子色相、固定相位跨帧恒定，帧在重试、预取、seek 和导出重算时都一致。
+
+```js
+const x = api.random() * api.W;                    // 每颗星星一个固定的横坐标
+const y = api.random() * api.H;
+const phase = api.random() * Math.PI * 2;          // 固定相位
+const alpha = 0.5 + 0.5 * Math.sin(api.t * 3 + phase); // 动作用 api.t，不是随机
+```
+
+- 随机值由**调用顺序**决定：在中间多调用一次 `api.random()`，后面的值会顺移。这是 `Math.random` 本身的语义。
+- 随机负责"固定的不规则值"；连续运动用 `api.t` 的 sin/cos 或插值。
+- `Math.random()` 仍被禁用，编译器 fix 会指向 `api.random()`。
+- 3.0 已移除旧的 `api.rng(id)` 和两参数 random；使用旧写法会得到带迁移提示的诊断。
+
+## 4. Player
+
+```ts
+import { Player } from 'ticktoon';
+
+const player = new Player(film, { three });
+await player.ready; // 校验协议、准备字体、求值一次影片工厂
+
+document.body.append(player.canvas);
+
+const drawMs = await player.render(216); // 等资源、同帧重试
+await player.renderAt(7.2);
+
+player.tick(216); // 资源已就绪时的同步底层入口
+
+player.dispose();
+```
+
+- `tick(frame)` 同步、无返回值；资源 miss 时抛出内部 `AssetPending`。
+- `render()` 等待加载并重试同一帧，按调用顺序串行执行。
+- 返回值是成功绘制的同步耗时，不含资源等待。
+- `frameAt(seconds)` / `secondsAt(frame)` 做时间换算；帧号必须是 `[0, totalFrames - 1]` 内的整数。
+- `resourceStats()` 和 `assetStats()` 分别报告原始资源缓存和粗粒度资产组统计。
+
+## 5. 资源
+
+### 声明
+
+项目模式在 `ticktoon.json` 中声明资源：
+
+```json
+{
+  "resources": [
+    { "type": "image", "name": "logo", "src": "assets/logo.png" },
+    { "type": "data", "name": "map", "src": "assets/map.json" },
+    { "type": "video", "name": "clip", "src": "assets/clip.mp4" },
+    { "type": "font", "name": "Display", "src": "assets/Display.woff2" }
+  ]
+}
+```
+
+- 项目本地 `src` 必须位于 `assets/`；宿主把它改写成同源的 `/assets/...` URL。
+- 绝对远程 URL 仍可用，但需要远端允许 CORS。
+- 直接浏览器集成时，`src` 由你的宿主自己提供。
+
+### 读取
+
+```js
+const image = api.image('logo');
+const bytes = api.data('map');
+const videoFrame = api.video('clip', 3.5); // 3.5 是源视频时间
+```
+
+- `type` 是可扩展字符串；核心类型是 `image`、`font`、`video`、`data`。
+- 图片和 data 首次使用时加载；字体在 `ready` 前加载并常驻。
+- 未就绪不会返回 null，也不会使用替代图形；`render()` 等待后重试。
+- `data` 始终是原始 `Uint8Array`，引擎不解析 JSON/CSV/GLB。
+- 视频按 `(src, sourceTime)` 共享解码器和帧缓存。
+- 图片/data 有界 LRU，默认 2 GiB；视频帧缓存默认 512 MiB。
+
+### 字体
+
+字体的 `name` 就是 CSS `FontFace` family：
+
+```ts
+ctx.font = '700 64px "Display", "Microsoft YaHei", sans-serif';
+```
+
+### 模型
+
+```js
+api.model('assets/city.glb', {
+  rect: { x: 0, y: 0, width: api.W, height: api.H },
+});
+```
+
+`api.model` 负责取数、GLB 解析、默认 layer、动画、transform、绘制和整组释放。与 image/data/video/font 资源不同，模型**不需要**在 `resources` 里声明，也不使用逻辑资源名，直接传 `assets/...` 字面量路径即可；编译器会检查文件是否存在，缺失时报 `FILM_MODEL_MISSING`。推荐使用自包含的 `.glb`。`ModelOptions` 包含 `rect`、`fov`、`camera`、`position`、`rotation`、`scale`、`animation`、`start`、`offset`、`speed`、`loop`；`animation` 接受 clip 名称或序号。内部的 `AssetStream` 不暴露给作者 `api`。
+
+## 6. 音频与时间轴
+
+项目模式在 `timeline.json` 中声明文件音频和字幕：
+
+```json
+{
+  "audio": [
+    { "src": "assets/bgm.mp3", "at": 0, "role": "bgm", "volume": 0.4 },
+    { "src": "assets/voice/001.mp3", "at": 1.2, "duration": 3.1, "role": "narration" }
+  ],
+  "cues": [
+    { "text": "第一句字幕", "start": 1.2, "end": 3.4 }
+  ]
+}
+```
+
+`ticktoon.json` 用 `"timeline": "timeline.json"` 引用它。
+
+- `duration` 可省略，默认到影片结尾。
+- `cues` 的 `chars` 可省略；需要逐字高亮时再提供。
+- 文件音频进入 `Film.audio`；字幕进入 `Film.cues` 和 `api.cues`。
+- 文件音频支持 seek；工作台会同步播放。
+
+程序化声音仍在 `tick()` 中生成：
+
+```ts
+audio.sfx('pcm', {
+  data: hit,      // mono Float32Array
+  rate: 48000,
+  gain: 0.3,
+  pan: 0,
+  dur: 0.5,
+  loop: false,
+});
+```
+
+PCM 只保证顺序播放；直接 seek 可能漏掉更早触发的 PCM。引擎负责重采样到 48 kHz、淡出、预览调度和导出混音；失败帧的 SFX 不会重复提交。
+
+导出音频为 AAC-LC、48 kHz、立体声、128 kbps；fps 必须整除 48000。
+
+## 7. 导出 MP4
+
+```ts
+import { exportFilm } from 'ticktoon/io';
+
+const stream = await exportFilm(film, {
   quantizer: 20,
+  resourceCacheBytes: 2 * 1024 ** 3,
+  videoCacheBytes: 512 * 1024 ** 2,
   onProgress: (progress) => console.log(progress),
+  onFrame: ({ frame, time, drawMs }) => console.log({ frame, time, drawMs }),
 });
 
-// stream 是 ReadableStream<Uint8Array>，writable 由宿主提供：
 await stream.pipeTo(writable);
 ```
 
-`writable` 是浏览器宿主提供的 Web `WritableStream`，可以来自文件保存、上传或其他输出目标。完整的浏览器下载实现见 [`examples/src/main.ts`](../examples/src/main.ts)。
+`writable` 是浏览器提供的 `WritableStream`，例如 File System Access API 返回的 `FileSystemWritableFileStream`，或下载/OPFS 写入器。渲染在首次读取流时开始；取消、错误和完成都会清理播放器、解码器、临时文件和编码器。
 
-`exportComposition()` 创建独立导出会话并返回 MP4 字节流；首次读取时开始逐帧渲染。完成、取消和错误都会进入清理路径。完整选项见 [`ExportOptions`](../src/io/export.ts)。
+常用选项：`bitrate`、`quantizer`、`videoCodec`、`three`、`onVideoEncoder`、`onAudioEncoder`、`onStorageBackend`、`onStorageFallback`。MP4 使用 `fastStart: 'reserve'`；临时文件优先 OPFS，回退到分页内存。
 
-## 6. 编码、存储与诊断
+项目模式的 `render` 会复用工作台页面，但导出使用独立 Player 和开始时的 film 快照。
 
-常用导出选项：
+## 8. 多文件编译与 QA
 
-- `quantizer`：默认 `20`，优先保证画质，码率随画面复杂度变化。
-- `bitrate`：只传 `bitrate` 时使用码率模式；同时传 `quantizer` 与 `bitrate` 时，后者仅在 QP 不可用时回退。
-- `quantizer: null`：强制自动码率模式。
-- `videoCodec`：可指定完整 codec 字符串；HEVC、VP9、AV1 是否可用取决于浏览器。
-- `onProgress`：导出进度。
-- `onFrame`：当前时间与单帧绘制耗时。
-- `onVideoEncoder` / `onAudioEncoder`：实际视频与音频编码后端。
-- `onStorageBackend` / `onStorageFallback`：临时存储后端及降级原因。
+新项目只提供一个日常检查入口：
 
-音频统一输出 AAC-LC、48 kHz、立体声、128 kbps。原生 `AudioEncoder` 不可用时，会按需加载 WASM 编码后端；不会调用外部 FFmpeg CLI，也不会在导出后转码。
+```bash
+npm run check
+```
 
-MP4 默认使用 `fastStart: 'reserve'`，临时文件优先写入 OPFS；不可用时降级为分页内存。配额或未知 I/O 错误会使导出失败，而不是静默占用更多内存。导出前会校验 composition，非法输入直接报错。
+它依次执行 `tsc --noEmit` 和 `ticktoon compile`。后者递归收集所有本地 `.ts` 模块，执行与 `shot` / `render` 相同的合成流程，但不启动 Chrome。它比渲染一帧便宜，并能发现 TypeScript 不会检查的编译器诊断。
 
-编码参数、OPFS、清理策略和内部模块的详细设计见[设计与实现](internals.zh-CN.md)。
+CI 或自定义工具可以直接使用底层 CLI：
 
-## 7. 编写场景代码
+```bash
+npx ticktoon compile
+npx ticktoon compile --out .ticktoon/film.js  # 高级用法：同时写出 film.js.map
+```
 
-场景代码通过 `ctx` 绘制，通过 `api.t` 获取场景相对时间，并按名称读取已声明资源：
+自定义宿主可以使用更底层的 Node 专用 `compileFilm()`：
 
-- `api.img(name)` —— 解码好的图片。
-- `api.video(name)` —— 视频资源在当前场景时间上的解码帧。
-- `api.data(name)` —— 原始 `Uint8Array`。引擎不解码、不解析、不猜格式：GLB、HDR、CSV、JSON 都以同一种方式到达。把字节变成能用的东西是场景代码自己的事，例如 `new TextDecoder().decode(api.data('map'))`。
+```ts
+import { compileFilm, locateFilmError } from 'ticktoon/compiler';
 
-基本约束：
+const result = await compileFilm(files, {
+  entry: 'film.ts',
+  resources: [
+    { type: 'image', name: 'logo', src: 'assets/logo.png' },
+  ],
+  assets: ['assets/logo.png', 'assets/city.glb'],
+  hostGlobals: ['TT', 'FONTS'],
+});
+```
 
-- 所有画面状态由时间推导；不要使用 `Date.now()`、自主动画循环或帧间可变历史。
-- 随机效果使用带种子的 `api.rng()`，不要在帧内调用无种子随机源。
-- 不要在 `tick()` 中发起网络请求、播放音频或返回 Promise。
-- 3D 场景声明 `needs: ['three']`，通过 `api.three()` 创建图层；具体注入和写法见[场景编写](scene.zh-CN.md)。
+- 只接受 `.ts` 入口和本地模块；`*.d.ts` 被忽略。
+- 检查语法、未定义标识符、外部 npm import、确定性禁用 API、顶层可变状态、顶层帧访问和字面量资源引用。
+- 检查 `api.model` 字面量路径是否存在，缺失时报 `FILM_MODEL_MISSING`。
+- 每条 error 都带 `fix`。
+- `locateFilmError(sourceMap, error)` 把 `new Function` 栈映射回原始文件行号。
 
-### 3D 与 renderer
+## 9. Three.js
 
-声明 `needs: ['three']` 的场景会拿到 `api.THREE`（Three 核心命名空间，不含 addons）和 `api.three(options)`，后者创建的图层合成进同一帧；同时还会拿到 `api.renderer`，也就是整份 composition 唯一的那台 `WebGLRenderer`。
+宿主注入 `three` 后，影片可使用 `api.THREE`、`api.renderer`、`api.three(key, options)` 和 `api.model(...)`。WebGLRenderer 在首次访问时惰性创建。
 
-这台 renderer 是共享的：一个实例服务所有 3D 图层和所有场景，所以 `toneMapping`、`toneMappingExposure`、`shadowMap.enabled`、`setPixelRatio` 这类赋值对之后画的所有内容都生效。把它们当成整片设置，不要当成单场状态；想知道某场实际花了多少，读 `api.renderer.info`。场景没有声明 `needs: ['three']` 时，`api.renderer` 是 `undefined`。
+```js
+const stage = api.three('stage', {
+  rect: { x: 0, y: 0, width: api.W, height: api.H },
+  fov: 46,
+});
+stage.camera.position.set(0, 2, 8);
+stage.camera.lookAt(0, 0, 0);
+stage.draw(ctx);
+```
 
-### Blender 做的资产
+- 所有 3D 图层共享一个 WebGLRenderer，通过 viewport/scissor 合成。
+- `api.model` 负责标准 GLB 的加载、单片段动画、transform 和整组释放。
+- 动画按全片绝对时间求值，不累积 `deltaTime`。
+- 图层、相机、geometry、material 不能保存上一帧姿态；每帧由绝对时间重新计算。
+- 当前只支持单 clip，不含混合、IK 或动画状态机。
 
-Blender 建好的模型导出为 `.glb`，它是二进制容器：用 `type: 'data'` 声明，用 `api.data()` 读出，在 setup 阶段自己解析。贴图更适合单独当 `image` 资源引入——能跨场景复用，也少一条解码路径。引擎只负责搬字节，把网格变成几何体是场景代码的事。
+## 10. 已知限制
 
-## 8. 接入预览与审片
+- 同一时刻只支持一个 active 工作台项目；不提供多项目并发编辑隔离。
+- 代码合成的 PCM 不保证任意 seek；文件音频支持 seek。
+- 页面内导出优先用 File System Access API 流式写盘；不支持时回退为内存 Blob。长片导出仍需要分块写盘。
+- SRT/VTT 解析由上游工具负责，不属于引擎。
+- 高级 3D interop（受管 render target、深度交错、分层调试）尚未实现。
 
-预览界面位于 `preview/`，构建后随包发布，由上层宿主托管。预览与导出共用合成器和 `tick(t)`，但预览本身只读，不写回 composition 或场景代码。
+## 11. 相关文档
 
-面板提供 `capture(t?)` 和 `clipsAt(t)` 等查询；画笔批注、命中测试和修改请求由上层实现。完整宿主接入、消息协议和最小示例见 [Protocol 第 9 节](spec/v1.0.zh-CN.md#9-渲染与预览)。
-
-## 9. 相关文档
-
-- [场景编写](scene.zh-CN.md)：执行模型、坐标、随机、Cue、Three、实拍素材与自查清单。
-- [Protocol v1.0](spec/v1.0.zh-CN.md)：composition、场景资源和预览接入的正式契约。
-- [设计与实现](internals.zh-CN.md)：架构演进、资源缓存、WebGL、媒体 I/O、编码与存储细节。
+- [3.0 更新说明](release-3.0.zh-CN.md)
+- [设计与实现](internals.zh-CN.md)
+- [协议类型 `protocol.d.ts`](../dist/protocol.d.ts)
+- [电影感案例影片](https://github.com/ticktoon/ticktoon/blob/main/showcases/cinematic-demo/film.ts)

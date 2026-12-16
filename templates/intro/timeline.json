@@ -1,0 +1,69 @@
+{
+  "audio": [
+    {
+      "src": "assets/audio/narration/line-01.mp3",
+      "at": 0.3,
+      "duration": 1.875,
+      "role": "narration",
+      "volume": 1
+    },
+    {
+      "src": "assets/audio/narration/line-02.mp3",
+      "at": 2.325,
+      "duration": 2.65,
+      "role": "narration",
+      "volume": 1
+    },
+    {
+      "src": "assets/audio/narration/line-03.mp3",
+      "at": 5.125,
+      "duration": 2.875,
+      "role": "narration",
+      "volume": 1
+    },
+    {
+      "src": "assets/audio/narration/line-04.mp3",
+      "at": 8.15,
+      "duration": 1.787,
+      "role": "narration",
+      "volume": 1
+    }
+  ],
+  "cues": [
+    {
+      "text": "Code in.",
+      "start": 0.4,
+      "end": 1.07
+    },
+    {
+      "text": "Frames out.",
+      "start": 1.313,
+      "end": 2.145
+    },
+    {
+      "text": "One timeline.",
+      "start": 2.425,
+      "end": 3.395
+    },
+    {
+      "text": "Frames reproducible.",
+      "start": 3.637,
+      "end": 4.945
+    },
+    {
+      "text": "Canvas, media, Three.js.",
+      "start": 5.225,
+      "end": 7.97
+    },
+    {
+      "text": "Annotate.",
+      "start": 8.25,
+      "end": 8.945
+    },
+    {
+      "text": "Export.",
+      "start": 9.188,
+      "end": 9.907
+    }
+  ]
+}

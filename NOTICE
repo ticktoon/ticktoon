@@ -13,4 +13,4 @@ Low-level browser dependencies:
 
 Third-party dependency inventory and upstream license locations are maintained in THIRD_PARTY_LICENSES.md. npm packages retain their original license files. Normal development builds do not copy individual dependency licenses into dist.
 
-The sibling ticktoon-skill assets, fonts, music, stock media and migrated material require a separate license and attribution review before public release. This NOTICE does not assert that third-party source or assets are covered by Ticktoon's Apache-2.0 license.
+Third-party assets, fonts, music, stock media and migrated material require a separate license and attribution review before public release. This NOTICE does not assert that third-party source or assets are covered by Ticktoon's Apache-2.0 license.

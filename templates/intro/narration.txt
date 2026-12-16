@@ -1,0 +1,6 @@
+# One line per caption. Run "npm run voice -- --write" to regenerate.
+# Lines starting with # and blank lines are ignored.
+Code in. Frames out.
+One timeline. Frames reproducible.
+Canvas, media, Three.js.
+Annotate. Export.

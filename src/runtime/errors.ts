@@ -1,8 +1,9 @@
 import { PROTOCOL_VERSION } from '../protocol.js';
 
 export interface ErrorContext {
-  sceneId?: string;
-  /** Audio event id. Scenes carry no separate clip identity, so audio is the only event kind. */
+  /** Frame number. A film has no sub-parts, so the frame is the only location. */
+  frame?: number;
+  /** Audio event id, for failures raised by the mixer rather than by tick(). */
   audioEventId?: string;
   time?: number;
   resourceId?: string;
@@ -10,21 +11,21 @@ export interface ErrorContext {
 
 export class TicktoonError extends Error {
   readonly protocolVersion = PROTOCOL_VERSION;
-  readonly sceneId: string | undefined;
+  readonly frame: number | undefined;
   readonly audioEventId: string | undefined;
   readonly time: number | undefined;
   readonly resourceId: string | undefined;
 
   constructor(message: string, context: ErrorContext = {}, options?: ErrorOptions) {
     const location = [
-      context.sceneId ? `scene=${context.sceneId}` : '',
-      context.audioEventId ? `audio=${context.audioEventId}` : '',
+      context.frame !== undefined ? `frame=${context.frame}` : '',
       context.time !== undefined ? `t=${context.time}` : '',
+      context.audioEventId ? `audio=${context.audioEventId}` : '',
       context.resourceId ? `resource=${context.resourceId}` : '',
     ].filter(Boolean).join(', ');
     super(`[ticktoon v${PROTOCOL_VERSION}] ${message}${location ? ` (${location})` : ''}`, options);
     this.name = 'TicktoonError';
-    this.sceneId = context.sceneId;
+    this.frame = context.frame;
     this.audioEventId = context.audioEventId;
     this.time = context.time;
     this.resourceId = context.resourceId;

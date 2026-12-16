@@ -28,12 +28,12 @@ export interface Mp4EncoderOptions {
     sampleRate: number;
     channelCount: number;
   } | null;
-  /** Composition duration in microseconds, used to reserve faststart index space. */
+  /** Film duration in microseconds, used to reserve faststart index space. */
   duration: number;
 }
 
 /** Mediabunny-owned WebCodecs encoding and positioned, ordinary-MP4 output. */
-export async function createMp4Encoder(canvas: OffscreenCanvas, options: Mp4EncoderOptions) {
+export async function createMp4Encoder(canvas: HTMLCanvasElement | OffscreenCanvas, options: Mp4EncoderOptions) {
   const outputFile = await createTempFile();
   let writerClosed = false;
   const closeWriter = async () => {

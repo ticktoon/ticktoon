@@ -1,0 +1,2 @@
+# One line per caption. Run `npm run voice -- --write` to synthesize narration.
+# Lines starting with # and blank lines are ignored.

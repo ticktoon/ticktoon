@@ -1,6 +1,6 @@
 {
   "name": "ticktoon",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "license": "Apache-2.0",
   "type": "module",
   "description": "Deterministic frame engine for LLM-authored video",
@@ -17,7 +17,7 @@
     "type": "git",
     "url": "git+https://github.com/ticktoon/ticktoon.git"
   },
-  "homepage": "https://github.com/ticktoon/ticktoon#readme",
+  "homepage": "https://ticktoon.github.io/ticktoon/homepage/",
   "bugs": {
     "url": "https://github.com/ticktoon/ticktoon/issues"
   },
@@ -26,17 +26,21 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./film": {
+      "types": "./dist/film/types.d.ts",
+      "import": "./dist/film/types.js"
+    },
     "./io": {
       "types": "./dist/io/index.d.ts",
       "import": "./dist/io/index.js"
     },
-    "./clip/*": {
-      "types": "./dist/clip/*.d.ts",
-      "import": "./dist/clip/*.js"
+    "./compiler": {
+      "types": "./dist/compiler/index.d.ts",
+      "import": "./dist/compiler/index.js"
     },
-    "./compositor/*": {
-      "types": "./dist/compositor/*.d.ts",
-      "import": "./dist/compositor/*.js"
+    "./host": {
+      "types": "./dist/host/index.d.ts",
+      "import": "./dist/host/index.js"
     },
     "./runtime/*": {
       "types": "./dist/runtime/*.d.ts",
@@ -44,27 +48,46 @@
     }
   },
   "files": [
+    "assets/ticktoon_studio.jpg",
+    "bin",
     "dist",
     "docs",
-    "preview"
+    "workbench",
+    "templates"
   ],
+  "bin": {
+    "ticktoon": "bin/ticktoon.mjs"
+  },
   "publishConfig": {
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
     "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.json && node scripts/build-browser.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.preview.json"
+    "dev": "node scripts/dev-all.mjs",
+    "dev:watch": "node scripts/dev.mjs",
+    "dev:workbench": "node scripts/build-browser.mjs --watch",
+    "playground": "node scripts/playground.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.workbench.json",
+    "smoke": "node scripts/smoke.mjs && node scripts/compiler-smoke.mjs && node scripts/host-smoke.mjs",
+    "prepublishOnly": "npm run build",
+    "release": "node scripts/release.mjs"
   },
   "dependencies": {
+    "@jridgewell/trace-mapping": "^0.3.31",
     "@mediabunny/aac-encoder": "1.65.2",
+    "acorn": "^8.19.2",
+    "esbuild": "^0.28.2",
+    "eslint-scope": "^8.4.0",
+    "globals": "^16.5.0",
     "mediabunny": "1.65.2"
   },
   "devDependencies": {
-    "esbuild": "^0.28.2",
-    "typescript": "^5.9.3",
-    "three": "^0.180.0"
+    "@types/node": "^20.19.43",
+    "@types/three": "^0.180.0",
+    "three": "^0.180.0",
+    "typescript": "^5.9.3"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   }
 }

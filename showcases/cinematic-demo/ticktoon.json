@@ -1,0 +1,22 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "duration": 13,
+  "background": "#02040a",
+  "seed": 20261213,
+  "entry": "film.ts",
+  "timeline": "timeline.json",
+  "resources": [
+    {
+      "type": "font",
+      "name": "DingTalk JinBuTi",
+      "src": "assets/DingTalk-JinBuTi.woff2"
+    },
+    {
+      "type": "data",
+      "name": "keyboard",
+      "src": "assets/keyboard.bin"
+    }
+  ]
+}
