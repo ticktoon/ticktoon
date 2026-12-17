@@ -56,7 +56,7 @@ npm run voice -- --write
 - 页面内可以直接保存当前帧、导出 MP4；命令行 `shot` / `render` 仍然用于 Agent 和自动化。
 - 截图默认写到 `<项目根>/.ticktoon/shots`，命令行导出默认写到 `<项目根>/.ticktoon/exports`。`sheet --evenly 5` 可按片长自动取 5 帧，也可以显式传入时间点。
 - 对已有项目执行 `npx ticktoon init` 会刷新 `ticktoon.resources.d.ts` 等生成物，但不会覆盖已编写的 film/config。
-- 同一时刻只有一个 active 项目工作台；打开另一个项目会停止旧编辑器服务。第一次 `shot` / `sheet` 没有 live workbench 时会自动后台启动并保留，后续截图和 `render` 复用热页面；`render` 自身不会主动创建。也可以显式运行 `workbench [dir]`（前台）或 `--detach`；`close` 停止当前 workbench 和浏览器，并清理失效状态。`feedback` 只读写圈注文件。命令依次使用显式 `--project`、当前目录项目、当前 active workbench。进入已安装依赖的项目后，`npx ticktoon` 会优先使用项目本地的 3.x。
+- 同一时刻只有一个 active 项目工作台；打开另一个项目会停止旧编辑器服务。`shot` / `sheet` / `render` 使用独立临时 receiver 和专属标签页，不依赖也不会关闭正在运行的 workbench。需要交互审片时显式运行 `workbench [dir]`（前台）或 `--detach`；`close` 停止当前 workbench 和浏览器，并清理失效状态。`feedback` 只读写圈注文件。命令依次使用显式 `--project`、当前目录项目、当前 active workbench。进入已安装依赖的项目后，`npx ticktoon` 会优先使用项目本地的 3.x。
 - `narration.txt` 一行一句旁白/字幕。`npm run voice -- --write` 用内置的 Node Edge TTS 客户端（仅依赖 `ws`）生成 `assets/audio/narration/`，并替换 `timeline.json` 里的旁白和 cues。Edge 返回真实词边界，词内字符均分。`intro` 模板自带旁白；精简的 `starter` 模板音频为空，是否生成旁白由项目决定。
 
 项目模式的资源、音频和字幕配置见第 5、6 节。
@@ -279,7 +279,7 @@ await stream.pipeTo(writable);
 
 常用选项：`bitrate`、`quantizer`、`videoCodec`、`three`、`onVideoEncoder`、`onAudioEncoder`、`onStorageBackend`、`onStorageFallback`。MP4 使用 `fastStart: 'reserve'`；临时文件优先 OPFS，回退到分页内存。
 
-项目模式的 `render` 会复用工作台页面，但导出使用独立 Player 和开始时的 film 快照。
+项目模式的 `render` 使用独立临时页面和自己的 Player，以及导出开始时的 film 快照；不会复用或关闭 Studio 页面。
 
 ## 8. 多文件编译与 QA
 

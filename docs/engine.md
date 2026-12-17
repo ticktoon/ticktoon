@@ -56,7 +56,7 @@ npm run voice -- --write
 - The page can save the current frame and export MP4 directly; CLI `shot` / `render` remain the agent and automation interface.
 - Shots default to `<project>/.ticktoon/shots`; CLI exports default to `<project>/.ticktoon/exports`. Use `sheet --evenly 5` to sample the film duration automatically, or pass explicit times.
 - `npx ticktoon init` on an existing project refreshes generated files such as `ticktoon.resources.d.ts` without overwriting authored film/config files.
-- Only one project workbench is active at a time; opening another project stops the previous editor service. The first `shot` / `sheet` auto-starts a detached workbench if none is live and leaves it running; later captures and `render` reuse its warm page. `render` itself does not create one. You can also run `workbench [dir]` in the foreground or with `--detach`; `close` stops the active workbench and browser, and also clears stale state. `feedback` is file-only. Commands resolve an explicit `--project`, then the current directory, then the active workbench. Inside an installed project, `npx ticktoon` uses the project-local 3.x dependency.
+- Only one project workbench is active at a time; opening another project stops the previous editor service. `shot` / `sheet` / `render` use isolated temporary receiver sessions and dedicated targets; they neither depend on nor close a running workbench. Run `workbench [dir]` in the foreground or with `--detach` when interactive review is needed. `close` stops the active workbench and browser and clears stale state. `feedback` is file-only. Commands resolve an explicit `--project`, then the current directory, then the active workbench. Inside an installed project, `npx ticktoon` uses the project-local 3.x dependency.
 - `narration.txt` holds one caption per line. `npm run voice -- --write` uses the built-in Node Edge TTS client (only the `ws` transport dependency) to synthesize `assets/audio/narration/` and replace narration audio plus cues in `timeline.json`. Edge returns real word boundaries; characters inside each word are distributed evenly. The `intro` template ships a narration track; the minimal `starter` template leaves audio empty, so voice generation is optional.
 
 See sections 5 and 6 for project resources, audio, and cues.
@@ -279,7 +279,7 @@ await stream.pipeTo(writable);
 
 Options include `bitrate`, `quantizer`, `videoCodec`, `three`, `onVideoEncoder`, `onAudioEncoder`, `onStorageBackend`, and `onStorageFallback`. MP4 uses `fastStart: 'reserve'`; temporary files prefer OPFS and fall back to paged memory.
 
-Project-mode `render` reuses the workbench page, but export uses its own Player and a film snapshot from the start of the export.
+Project-mode `render` uses an isolated temporary page and its own Player with a film snapshot from the start of the export; it does not reuse or close the Studio page.
 
 ## 8. Multi-file compilation and QA
 

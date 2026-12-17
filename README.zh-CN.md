@@ -105,7 +105,7 @@ my-film/
 | `npx ticktoon close` | 停止当前工作台并关闭宿主浏览器。 |
 | `npm run check` | 在项目内执行 TypeScript 类型检查和多文件编译。 |
 
-`shot`、`sheet`、`render`、`compile` 和 `feedback` 可用 `--project <dir>` 指定项目；在项目目录内运行时可以省略。首次 `shot` / `sheet` 会自动启动并复用后台工作台，`render` 复用已有工作台。完整参数可运行 `npx ticktoon --help` 查看。
+`shot`、`sheet`、`render`、`compile` 和 `feedback` 可用 `--project <dir>` 指定项目；在项目目录内运行时可以省略。`shot` / `sheet` / `render` 使用独立临时会话，不依赖也不会关闭正在运行的 Studio；需要交互审片和圈注时显式启动 `workbench`。完整参数可运行 `npx ticktoon --help` 查看。
 
 ## 许可证
 

@@ -42,7 +42,7 @@ There is no bundler, dev server, hand-written page, or page contract. The CLI se
 - explicit `reload` after edits; no project file watcher;
 - file audio and procedural PCM playback;
 - compile failures keep the last good frame, playback position, and full diagnostics on screen;
-- `shot`, `sheet`, and `render` reuse the same page instead of launching separate preview/export pages.
+- `shot`, `sheet`, and `render` use isolated temporary sessions; the Studio remains an independent review surface.
 
 The workbench reuses a singleton host browser and allows one active project at a time. It runs in the foreground by default; `--detach` starts it in the background. Opening another project stops the previous editor service.
 
@@ -104,8 +104,7 @@ api.model('assets/city.glb');      // managed GLB component
 ### Browser host
 
 - One headed host browser is reused across commands; the first launch pays the cold-start cost.
-- Headed mode uses the real GPU. `--headless` is for CI / no-display environments only.
-- A headed/headless mode mismatch is reported instead of silently reusing the wrong mode.
+- The workbench uses a visible local Chrome instance with the real GPU.
 - Project outputs default to `<project>/.ticktoon/shots` and `<project>/.ticktoon/exports`.
 
 ## Migration from 2.x

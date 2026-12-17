@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { browserStatus, buildFilmPayload, clearActiveWorkbench, clearResolvedAnnotations, clearWorkbenchState, deleteAnnotation, ensureBrowser, findProject, initProject, openSession, readAnnotations, readProjectConfig, readWorkbenchState, setActiveWorkbench, shutdownBrowser, updateAnnotation, writeWorkbenchState } from '../dist/host/index.js';
 
 const VALUE_FLAGS = new Set(['out', 'columns', 'url', 'project', 'evenly', 'template']);
-const BOOLEAN_FLAGS = new Set(['headless', 'json', 'all', 'resolved', 'force', 'no-install', 'detach', 'open']);
+const BOOLEAN_FLAGS = new Set(['json', 'all', 'resolved', 'force', 'no-install', 'detach', 'open']);
 
 function parseArgs(argv) {
   const flags = {};
@@ -104,7 +104,7 @@ function printUsage() {
     '  未指定目录时，先从当前目录向上查找，否则使用当前打开的工作台项目',
     '',
     '同一时刻只有一个 active 项目；切换 workbench 项目会停止旧的编辑器服务。',
-    '代码修改后运行 reload；shot/render 会自动重新编译。首次 shot/sheet 会自动预热 workbench。',
+    '代码修改后运行 reload；shot/sheet/render 使用独立临时会话，需要审片时显式启动 workbench。',
   ].join('\n') + '\n');
 }
 
@@ -135,7 +135,7 @@ function printAccessCard(dir, film) {
     '  npx ticktoon sheet --evenly 5 --columns 3',
     '  npx ticktoon render --out out/film.mp4',
     '  npx ticktoon reload                改完代码后主动刷新编辑器',
-    '  npx ticktoon workbench             打开编辑器（首次 shot/sheet 也会自动预热）',
+    '  npx ticktoon workbench             打开编辑器（--detach 后台常驻）',
   ];
   if (film) lines.push('', `  当前 film：${film.width}×${film.height} · ${film.fps} fps · ${film.duration.toFixed(2)}s`);
   process.stdout.write(lines.join('\n') + '\n');
@@ -240,7 +240,7 @@ async function runWorkbench(dir, options, label) {
   });
   await clearWorkbenchState(dir);
   await clearActiveWorkbench(process.pid, dir);
-  session.close();
+  await session.close();
 }
 
 /** Starts the normal foreground workbench as a detached child and waits until its URL is live. */
@@ -256,7 +256,6 @@ async function detachWorkbench(dir, options = {}) {
   const logPath = path.join(stateDir, 'workbench.log');
   const log = await open(logPath, 'a');
   const args = [fileURLToPath(import.meta.url), 'workbench', '.'];
-  if (options.headless) args.push('--headless');
   if (options.outDir) args.push('--out', options.outDir);
 
   let spawnError = null;
@@ -286,17 +285,6 @@ async function detachWorkbench(dir, options = {}) {
     }
   }
   throw new Error(`workbench 尚未就绪；可查看日志 ${logPath}`);
-}
-
-/**
- * Captures are iterative: on the first shot/sheet, leave a warm workbench behind
- * so the next command reuses its HTTP server and compiled page instead of
- * navigating and rebuilding again. Render only reuses an existing one.
- */
-async function ensureWorkbenchForCaptures(dir, options) {
-  if (await readWorkbenchState(dir)) return;
-  const state = await detachWorkbench(dir, { ...options, silent: true });
-  process.stdout.write(`首次截图已启动常驻工作台（pid ${state.pid}），后续 shot/render 将复用；npx ticktoon close 停止\n`);
 }
 
 async function workbenchPid(dir) {
@@ -348,9 +336,6 @@ async function main() {
     throw new Error(`未知项目模板：${flags.template}（可选 starter / intro）`);
   }
   const template = flags.template === 'intro' ? 'intro' : 'starter';
-  // Undefined means "reuse the current browser mode"; only an explicit
-  // --headless forces a mode check or a new headless launch.
-  const headless = flags.headless === true ? true : undefined;
   const outDir = typeof flags.out === 'string' ? flags.out : undefined;
 
   switch (command) {
@@ -393,7 +378,7 @@ async function main() {
       }
 
       if (flags.open === true) {
-        await detachWorkbench(dir, { headless });
+        await detachWorkbench(dir);
       }
       return;
     }
@@ -403,10 +388,10 @@ async function main() {
       const dir = await currentProject(flags, positional[0] ?? null);
       if (!dir) throw missingProjectError();
       if (flags.detach === true) {
-        await detachWorkbench(dir, { headless, ...(outDir ? { outDir } : {}) });
+        await detachWorkbench(dir, { ...(outDir ? { outDir } : {}) });
         return;
       }
-      await runWorkbench(dir, { headless, ...(outDir ? { outDir } : {}) }, '工作台');
+      await runWorkbench(dir, { ...(outDir ? { outDir } : {}) }, '工作台');
       return;
     }
 
@@ -445,15 +430,14 @@ async function main() {
       const times = parseTimes(positional);
       const dir = await currentProject(flags);
       if (!dir && !urlOf(flags)) throw missingProjectError();
-      if (dir) await ensureWorkbenchForCaptures(dir, { headless });
-      const session = await openSession({ headless, ...(dir ? { project: dir } : {}), ...(urlOf(flags) ? { url: urlOf(flags) } : {}), ...(outDir ? { outDir } : {}) });
+      const session = await openSession({ reuseWorkbench: false, ...(dir ? { project: dir } : {}), ...(urlOf(flags) ? { url: urlOf(flags) } : {}), ...(outDir ? { outDir } : {}) });
       try {
         const shots = await session.capture(times);
         for (const shot of shots) {
           process.stdout.write(`${shot.time.toFixed(3)}s  ${shot.path}  ${shot.width}x${shot.height}  ${formatBytes(shot.bytes)}  ${shot.pageMs}ms\n`);
         }
       } finally {
-        session.close();
+        await session.close();
       }
       return;
     }
@@ -472,13 +456,12 @@ async function main() {
         times = parseTimes(positional);
       }
       if (!dir && !urlOf(flags)) throw missingProjectError();
-      if (dir) await ensureWorkbenchForCaptures(dir, { headless });
-      const session = await openSession({ headless, ...(dir ? { project: dir } : {}), ...(urlOf(flags) ? { url: urlOf(flags) } : {}), ...(outDir ? { outDir } : {}) });
+      const session = await openSession({ reuseWorkbench: false, ...(dir ? { project: dir } : {}), ...(urlOf(flags) ? { url: urlOf(flags) } : {}), ...(outDir ? { outDir } : {}) });
       try {
         const sheet = await session.sheet(times, { ...(columns && Number.isFinite(columns) ? { columns } : {}), ...(outDir ? { outDir } : {}) });
         process.stdout.write(`${sheet.path}  ${sheet.width}x${sheet.height}  ${formatBytes(sheet.bytes)}  ${sheet.pageMs}ms  ${sheet.times.length} 帧\n`);
       } finally {
-        session.close();
+        await session.close();
       }
       return;
     }
@@ -487,7 +470,7 @@ async function main() {
       const target = typeof flags.out === 'string' ? flags.out : undefined;
       const dir = await currentProject(flags);
       if (!dir && !urlOf(flags)) throw missingProjectError();
-      const session = await openSession({ headless, ...(dir ? { project: dir } : {}), ...(urlOf(flags) ? { url: urlOf(flags) } : {}) });
+      const session = await openSession({ reuseWorkbench: false, ...(dir ? { project: dir } : {}), ...(urlOf(flags) ? { url: urlOf(flags) } : {}) });
       try {
         const result = await session.exportVideo({
           ...(target ? { path: target } : {}),
@@ -498,28 +481,28 @@ async function main() {
         });
         process.stdout.write(`\r${result.path}  ${formatBytes(result.bytes)}  ${result.seconds}s\n`);
       } finally {
-        session.close();
+        await session.close();
       }
       return;
     }
 
     case 'open': {
-      const info = await ensureBrowser({ headless, ...(urlOf(flags) ? { url: urlOf(flags) } : {}) });
+      const info = await ensureBrowser({ ...(urlOf(flags) ? { url: urlOf(flags) } : {}) });
       process.stdout.write(`${info.reused ? '复用已有' : '已启动'}宿主浏览器\n`);
-      process.stdout.write(`  端点  ${info.endpoint}\n  版本  ${info.version}\n  模式  ${info.mode}\n  配置  ${info.profileDir}\n`);
+      process.stdout.write(`  端点  ${info.endpoint}\n  版本  ${info.version}\n  配置  ${info.profileDir}\n`);
       return;
     }
 
     case 'reload': {
       const dir = await currentProject(flags);
-      const session = await openSession({ headless, ...(dir ? { project: dir } : {}), ...(urlOf(flags) ? { url: urlOf(flags) } : {}) });
+      const session = await openSession({ ...(dir ? { project: dir } : {}), ...(urlOf(flags) ? { url: urlOf(flags) } : {}) });
       try {
         // For a project page, openSession already recompiles and swaps the film
         // in place, which is the explicit refresh the editor needs.
         if (!dir) await session.reload();
         process.stdout.write(dir ? '已重新编译并刷新工作台\n' : '页面已重新加载\n');
       } finally {
-        session.close();
+        await session.close();
       }
       return;
     }

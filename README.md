@@ -105,7 +105,7 @@ There is no scene lifecycle, page entry convention, or standalone frontend app. 
 | `npx ticktoon close` | Stop the active workbench and close the host browser. |
 | `npm run check` | Run TypeScript type-checking and multi-file compilation inside a project. |
 
-`shot`, `sheet`, `render`, `compile`, and `feedback` accept `--project <dir>`; omit it when running inside the project directory. The first `shot` / `sheet` automatically starts and reuses a background workbench, while `render` reuses an existing one. Run `npx ticktoon --help` for all options.
+`shot`, `sheet`, `render`, `compile`, and `feedback` accept `--project <dir>`; omit it when running inside the project directory. `shot` / `sheet` / `render` use isolated temporary receiver sessions and do not depend on or close a running Studio. Start `workbench` explicitly when you need interactive review and annotations. Run `npx ticktoon --help` for all options.
 
 ## License
 
