@@ -40,7 +40,7 @@ export class VideoFrameCache implements VideoFrameProvider {
   private destroyed = false;
 
   constructor(options: VideoFrameCacheOptions = {}) {
-    this.fetchImpl = options.fetch ?? fetch;
+    this.fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
     this.maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
   }
 
