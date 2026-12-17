@@ -28,6 +28,7 @@
 
 ### 工作台保持常驻
 
+- Agent 平台或需要跨任务保留工作台时，优先运行 `npx ticktoon workbench --detach`，避免前台进程随单次 Agent 任务结束被平台回收。
 - 工作台是用户播放、seek 和圈注的审片入口，应跨命令保留。`render` / `shot` / `sheet` 只结束本次 CLI 调用，不要求关闭工作台或浏览器。
 - **导出 MP4 后不要运行 `npx ticktoon close`，也不要主动停止后台 workbench。** 导出完成不等于审片结束；保留页面，用户才能继续圈注和要求修改。
 - 只有用户明确要求关闭、需要切换 headed/headless 模式，或正在排查浏览器故障时，才执行 `npx ticktoon close`。不要把重新打开工作台当成导出后的固定步骤。
