@@ -35,7 +35,7 @@ The terminal stays attached to the workbench. `Ctrl+C` stops the workbench and t
 node bin/ticktoon.mjs open
 ```
 
-If it reports a `headless` host, the next `playground` will close it and open a visible workbench automatically. If it still does not appear, check the Windows taskbar for a Chrome window, or run:
+If no browser window appears, check the Windows taskbar for a Chrome window, or run:
 
 ```bash
 node bin/ticktoon.mjs close

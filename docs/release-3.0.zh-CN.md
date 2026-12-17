@@ -42,7 +42,7 @@ my-film/
 - 改完代码后显式 `reload`，不监听项目文件；
 - 文件音频和程序化 PCM 试听；
 - 编译失败保留上一帧、播放位置和完整诊断；
-- `shot`、`sheet`、`render` 复用同一个页面，不再有独立 preview/export 页面。
+- `shot`、`sheet`、`render` 使用独立临时会话；Studio 保持为独立的审片界面。
 
 工作台复用单例宿主浏览器，同一时刻只允许一个 active 项目。默认前台运行，`--detach` 可后台启动；打开另一个项目会停止旧编辑器服务。
 
@@ -104,8 +104,7 @@ api.model('assets/city.glb');      // 一行式受管 GLB
 ### 宿主浏览器
 
 - 一个 headed 宿主浏览器跨命令复用，冷启动只付一次；
-- headed 模式使用真实 GPU；`--headless` 只用于 CI/无显示环境；
-- headed/headless 模式不一致会明确报错，不再静默复用；
+- 工作台使用本机可见 Chrome 与真实 GPU；
 - 项目截图默认写到 `<项目根>/.ticktoon/shots`，导出默认写到 `<项目根>/.ticktoon/exports`。
 
 ## 从 2.x 迁移

@@ -18,7 +18,6 @@ import { CdpConnection } from './cdp.js';
 export interface BrowserState {
   port: number;
   profileDir: string;
-  mode: 'headed' | 'headless';
   startedAt: string;
   /** The one project workbench currently allowed to own the shared page. */
   activeDir?: string;
@@ -33,7 +32,6 @@ export interface BrowserInfo extends BrowserState {
 
 export interface EnsureBrowserOptions {
   url?: string;
-  headless?: boolean;
   startupTimeout?: number;
 }
 
@@ -97,7 +95,6 @@ export async function readBrowserState(): Promise<BrowserState | null> {
     return {
       port: parsed.port,
       profileDir: parsed.profileDir ?? PROFILE_DIR(),
-      mode: parsed.mode === 'headless' ? 'headless' : 'headed',
       startedAt: parsed.startedAt ?? '',
       ...(typeof parsed.activeDir === 'string' ? { activeDir: parsed.activeDir } : {}),
       ...(typeof parsed.activePid === 'number' ? { activePid: parsed.activePid } : {}),
@@ -203,7 +200,7 @@ export async function probeBrowser(port: number, timeout = 1200): Promise<DevToo
   }
 }
 
-function buildArgs(profileDir: string, headless: boolean, url: string | undefined): string[] {
+function buildArgs(profileDir: string, url: string | undefined): string[] {
   const args = [
     '--remote-debugging-port=0',
     `--user-data-dir=${profileDir}`,
@@ -222,11 +219,7 @@ function buildArgs(profileDir: string, headless: boolean, url: string | undefine
     '--enable-features=MediaCodec',
     '--window-size=1440,900',
   ];
-  if (headless) {
-    args.push('--headless=new', '--no-sandbox', '--disable-dev-shm-usage');
-    args.push('--use-angle=swiftshader', '--enable-unsafe-swiftshader');
-    args.push(url ?? 'about:blank');
-  } else if (url) {
+  if (url) {
     // Open a normal tab: the workbench is a browser product, not a chromeless
     // app window. A normal tab also has the File System Access API available
     // for page-side export.
@@ -253,19 +246,13 @@ async function waitForPort(profileDir: string, timeout: number): Promise<number>
   }
 }
 
-async function reuseBrowser(headless: boolean, enforceMode: boolean): Promise<BrowserInfo | null> {
+async function reuseBrowser(): Promise<BrowserInfo | null> {
   const existing = await readBrowserState();
   if (!existing) return null;
   const info = await probeBrowser(existing.port);
   if (!info) {
     await clearBrowserState();
     return null;
-  }
-  const requested = headless ? 'headless' : 'headed';
-  if (enforceMode && existing.mode !== requested) {
-    throw new Error(
-      `宿主浏览器当前是 ${existing.mode}，本次请求需要 ${requested}。\nfix: 先运行 npx ticktoon close，再重试`,
-    );
   }
   return {
     ...existing,
@@ -277,18 +264,16 @@ async function reuseBrowser(headless: boolean, enforceMode: boolean): Promise<Br
 
 /** Returns the running host browser, spawning it only when nothing answers. */
 export async function ensureBrowser(options: EnsureBrowserOptions = {}): Promise<BrowserInfo> {
-  const headless = options.headless ?? false;
-  const enforceMode = options.headless !== undefined;
   const startupTimeout = options.startupTimeout ?? 30000;
 
-  const reused = await reuseBrowser(headless, enforceMode);
+  const reused = await reuseBrowser();
   if (reused) return reused;
 
   await mkdir(HOME_DIR(), { recursive: true });
   const releaseLock = await acquireLaunchLock(startupTimeout);
   try {
     // Another process may have finished launching while we waited for the lock.
-    const afterLock = await reuseBrowser(headless, enforceMode);
+    const afterLock = await reuseBrowser();
     if (afterLock) return afterLock;
 
     const dir = PROFILE_DIR();
@@ -297,11 +282,9 @@ export async function ensureBrowser(options: EnsureBrowserOptions = {}): Promise
     await rm(path.join(dir, 'DevToolsActivePort'), { force: true });
 
     const executable = findChrome();
-    const child = spawn(executable, buildArgs(dir, headless, options.url), {
+    const child = spawn(executable, buildArgs(dir, options.url), {
       detached: true,
       stdio: 'ignore',
-      // Headed mode must be able to show its window; hiding it would defeat the point.
-      windowsHide: headless,
     });
     child.unref();
 
@@ -312,7 +295,6 @@ export async function ensureBrowser(options: EnsureBrowserOptions = {}): Promise
     const state: BrowserState = {
       port,
       profileDir: dir,
-      mode: headless ? 'headless' : 'headed',
       startedAt: new Date().toISOString(),
     };
     await writeBrowserState(state);

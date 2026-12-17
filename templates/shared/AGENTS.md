@@ -22,17 +22,18 @@
 **每轮视觉修改后，先运行 `npx ticktoon sheet --evenly 5 --columns 3`，再用 Read 查看整张联系表。** 先检查全片构图、文字溢出、场景衔接和字幕位置；只有发现具体问题时，才对相应时间点运行 `shot` 看细节。不要一开始就逐帧 `shot`。需要指定时间时也可以用 `npx ticktoon sheet 0 2 4 6 8 --columns 3`。
 
 - 命令默认在项目根目录执行；从父目录运行时，给 `shot` / `sheet` / `render` / `feedback` 加 `--project <目录>`。
-- `shot` / `sheet` 会自动准备浏览器和工作台服务，不需要先手动运行 `workbench`。
+- `shot` / `sheet` / `render` 使用一次性 receiver 和独立临时标签页，不依赖、也不会关闭正在运行的 Studio；命令结束后清理临时会话。
+- 需要人工播放、预览和圈注时，显式运行 `npx ticktoon workbench` 或 `--detach`。不要因为一次截图或导出就创建常驻 Studio。
 - `feedback` 只读写 `.ticktoon/` 中的圈注和截图索引，不需要浏览器。
-- 没有文件 watcher。改完代码后，给人看就运行 `npx ticktoon reload`；继续运行 `shot` / `render` 会自动重新编译。
+- 没有文件 watcher。改完代码后，给人看就运行 `npx ticktoon reload`；继续运行 `shot` / `render` 会重新编译。
 
 ### 工作台保持常驻
 
 - Agent 平台或需要跨任务保留工作台时，优先运行 `npx ticktoon workbench --detach`，避免前台进程随单次 Agent 任务结束被平台回收。
 - 工作台是用户播放、seek 和圈注的审片入口，应跨命令保留。`render` / `shot` / `sheet` 只结束本次 CLI 调用，不要求关闭工作台或浏览器。
 - **导出 MP4 后不要运行 `npx ticktoon close`，也不要主动停止后台 workbench。** 导出完成不等于审片结束；保留页面，用户才能继续圈注和要求修改。
-- 只有用户明确要求关闭、需要切换 headed/headless 模式，或正在排查浏览器故障时，才执行 `npx ticktoon close`。不要把重新打开工作台当成导出后的固定步骤。
-- 如果工作台或浏览器已经退出，再运行 `npx ticktoon workbench`，或用 `shot` / `sheet` 自动恢复。
+- 只有用户明确要求关闭或正在排查浏览器故障时，才执行 `npx ticktoon close`。不要把重新打开工作台当成导出后的固定步骤。
+- 如果工作台或浏览器已经退出，需要人工审片时重新运行 `npx ticktoon workbench`；`shot` / `sheet` 的临时会话不会替用户恢复常驻 Studio。
 
 ## 项目结构与素材位置
 

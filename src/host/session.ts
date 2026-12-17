@@ -9,7 +9,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ensureBrowser, type BrowserInfo } from './browser.js';
-import { CdpConnection, listTargets } from './cdp.js';
+import { CdpConnection, listTargets, type CdpTargetInfo } from './cdp.js';
 import { buildFilmPayload, packageDistDir } from './project.js';
 import { readWorkbenchState } from './workbench.js';
 import { startFrameReceiver, type HostReceiver } from './receiver.js';
@@ -21,7 +21,6 @@ export interface SessionOptions {
   reuseWorkbench?: boolean;
   /** Page that hosts the player. Ignored when `project` is set. */
   url?: string;
-  headless?: boolean;
   /** Extra wait after the readout reaches the requested time, in ms. */
   settleDelay?: number;
   /** How long to wait for the requested time to appear in the readout. */
@@ -264,6 +263,25 @@ function sheetName(): string {
   return `sheet-${stamp}.jpg`;
 }
 
+async function createPageTarget(port: number): Promise<CdpTargetInfo> {
+  const response = await fetch(
+    `http://127.0.0.1:${port}/json/new?${encodeURIComponent('about:blank')}`,
+    { method: 'PUT', signal: AbortSignal.timeout(10000) },
+  );
+  if (!response.ok) throw new Error(`创建浏览器标签页失败：HTTP ${response.status}`);
+  return await response.json() as CdpTargetInfo;
+}
+
+async function closePageTarget(port: number, id: string): Promise<void> {
+  try {
+    await fetch(`http://127.0.0.1:${port}/json/close/${encodeURIComponent(id)}`, {
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch {
+    // The tab may already be closed; cleanup is best-effort.
+  }
+}
+
 async function assertReachable(url: string): Promise<void> {
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(4000) });
@@ -296,6 +314,7 @@ export class HostSession {
   private readonly projectDir: string;
   private readonly project: boolean;
   private readonly startupError: string | null;
+  private readonly ownedTargetId: string | null;
   private closed = false;
 
   private constructor(
@@ -306,6 +325,7 @@ export class HostSession {
     options: SessionOptions,
     film: FilmInfo | null,
     startupError: string | null,
+    ownedTargetId: string | null,
   ) {
     this.browser = browser;
     this.url = url;
@@ -318,6 +338,7 @@ export class HostSession {
     this.outDir = options.outDir ?? defaultOutDir(this.projectDir);
     this.project = options.project !== undefined;
     this.startupError = startupError;
+    this.ownedTargetId = ownedTargetId;
   }
 
   static async open(options: SessionOptions = {}): Promise<HostSession> {
@@ -352,18 +373,41 @@ export class HostSession {
     }
 
     let connection: CdpConnection | null = null;
+    let ownedTargetId: string | null = null;
+    let browserPort: number | null = null;
     try {
-      const browser = await ensureBrowser({ url, ...(options.headless !== undefined ? { headless: options.headless } : {}) });
+      const browser = await ensureBrowser(project ? {} : { url });
+      browserPort = browser.port;
       const targets = await listTargets(browser.port);
       const pages = targets.filter((target) => target.type === 'page' && target.webSocketDebuggerUrl);
-      const first = pages[0];
-      if (!first) throw new Error('宿主浏览器里没有可用的页面 target');
 
       const wanted = new URL(url);
       const prefix = `${wanted.origin}${wanted.pathname}`;
-      const match = pages.find((target) => target.url.startsWith(prefix)) ?? first;
+      let match: CdpTargetInfo;
 
-      connection = await CdpConnection.open(match.webSocketDebuggerUrl as string);
+      if (sharedPage) {
+        const existing = pages.find((target) => target.url.startsWith(prefix));
+        if (!existing) throw new Error('工作台标签页已关闭；请重新运行 npx ticktoon workbench');
+        match = existing;
+      } else if (project) {
+        // Never navigate another project's tab. A newly launched browser gets
+        // its initial about:blank tab; an existing browser gets a dedicated target.
+        const initialBlank = browser.reused
+          ? null
+          : pages.find((target) => target.url === 'about:blank');
+        match = initialBlank ?? await createPageTarget(browser.port);
+        ownedTargetId = match.id;
+      } else {
+        const first = pages[0];
+        if (!first) throw new Error('宿主浏览器里没有可用的页面 target');
+        match = pages.find((target) => target.url.startsWith(prefix)) ?? first;
+      }
+
+      const wsUrl = match.webSocketDebuggerUrl
+        ?? (await listTargets(browser.port)).find((target) => target.id === match.id)?.webSocketDebuggerUrl;
+      if (!wsUrl) throw new Error('无法获取标签页的 CDP 地址');
+
+      connection = await CdpConnection.open(wsUrl);
       await connection.send('Page.enable', {}, 15000);
       await connection.send('Runtime.enable', {}, 15000);
       if (!match.url.startsWith(prefix)) await connection.navigate(url, readyTimeout);
@@ -398,10 +442,11 @@ export class HostSession {
       }
 
       receiver ??= await startFrameReceiver();
-      return new HostSession(browser, url, connection, receiver, options, film, startupError);
+      return new HostSession(browser, url, connection, receiver, options, film, startupError, ownedTargetId);
     } catch (error) {
       connection?.close();
       receiver?.close();
+      if (ownedTargetId && browserPort) void closePageTarget(browserPort, ownedTargetId);
       throw error;
     }
   }
@@ -541,12 +586,13 @@ export class HostSession {
     if (this.closed) throw new Error('会话已关闭');
   }
 
-  /** Drops the CDP connection and the receiver. The host browser keeps running. */
-  close(): void {
+  /** Drops this session and closes the target created for it. */
+  async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
     this.receiver.close();
     this.connection.close();
+    if (this.ownedTargetId) await closePageTarget(this.browser.port, this.ownedTargetId);
   }
 }
 
