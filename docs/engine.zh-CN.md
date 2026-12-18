@@ -51,7 +51,7 @@ npm run voice -- --write
 ```
 
 - 不需要 bundler、dev server 或手写页面。
-- `init [dir]` 默认初始化当前目录；非空且不是 Ticktoon 项目的目录会被拒绝。加 `--open` 会在初始化后后台启动 workbench 并打开编辑器。模板位于 `templates/`：`shared/` 存放项目 README、配置和脚本，`starter/`（默认）与 `intro/` 提供影片覆盖层；电影感案例放在 `showcases/`，不属于 init 模板。
+- `init [dir]` 默认初始化当前目录；非空且不是 Ticktoon 项目的目录会被拒绝。加 `--open` 会在初始化后后台启动 workbench 并打开编辑器。模板位于 `templates/`：`shared/` 存放项目 README、配置和脚本，`starter/`（默认）与 `intro/` 提供影片覆盖层；完整案例影片放在独立的 `ticktoon/ticktoon-showcases` 仓库中。
 - 工作台在宿主浏览器的普通标签页中打开，负责播放、暂停、逐帧、seek，以及概览 / 音频 / 字幕 / 圈注侧栏。没有文件 watcher；改完代码运行 `npx ticktoon reload`，或让 `shot` / `render` 自动重新编译。
 - 页面内可以直接保存当前帧、导出 MP4；命令行 `shot` / `render` 仍然用于 Agent 和自动化。
 - 截图默认写到 `<项目根>/.ticktoon/shots`，命令行导出默认写到 `<项目根>/.ticktoon/exports`。`sheet --evenly 5` 会把片长等分 5 段、取每段中点（首尾的淡入淡出帧不会占格子），需要具体时间点时显式传入。
@@ -352,4 +352,4 @@ stage.draw(ctx);
 - [3.0 更新说明](release-3.0.zh-CN.md)
 - [设计与实现](internals.zh-CN.md)
 - [协议类型 `protocol.d.ts`](../dist/protocol.d.ts)
-- [电影感案例影片](https://github.com/ticktoon/ticktoon/blob/main/showcases/cinematic-demo/film.ts)
+- [电影感案例影片](https://github.com/ticktoon/ticktoon-showcases/blob/main/cinematic-demo/film.ts)

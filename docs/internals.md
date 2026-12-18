@@ -38,7 +38,6 @@ src/
   compiler/                Node-only TypeScript bundling, QA and source-map lookup
 workbench/                 project workbench page and build entry
 homepage/                  static product site and demo media
-showcases/                 runnable showcase films
 templates/                 shared scaffold + starter/intro overlays
 ```
 

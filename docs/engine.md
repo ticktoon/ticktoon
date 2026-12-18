@@ -51,7 +51,7 @@ npm run voice -- --write
 ```
 
 - No bundler, dev server, hand-written page, or page contract.
-- `init [dir]` defaults to the current directory; a non-empty directory that is not a Ticktoon project is rejected. Add `--open` to start a detached workbench and open the editor after initialization. Templates live under `templates/`: `shared/` holds the project README, config and scripts, while `starter/` (default) and `intro/` provide film overlays. Cinematic cases live under `showcases/` and are not init templates.
+- `init [dir]` defaults to the current directory; a non-empty directory that is not a Ticktoon project is rejected. Add `--open` to start a detached workbench and open the editor after initialization. Templates live under `templates/`: `shared/` holds the project README, config and scripts, while `starter/` (default) and `intro/` provide film overlays. Complete showcase films live in the separate `ticktoon/ticktoon-showcases` repository.
 - The workbench opens in a normal browser tab and provides playback, pause, frame step, seek, and an overview / audio / captions / annotations sidebar. There is no file watcher: run `npx ticktoon reload` after edits, or let `shot` / `render` recompile automatically.
 - The page can save the current frame and export MP4 directly; CLI `shot` / `render` remain the agent and automation interface.
 - Shots default to `<project>/.ticktoon/shots`; CLI exports default to `<project>/.ticktoon/exports`. Use `sheet --evenly 5` to split the duration into 5 equal slices and sample the midpoint of each (fade-in and fade-out frames never take a cell), or pass explicit times.
@@ -352,4 +352,4 @@ stage.draw(ctx);
 - [3.0 release notes](release-3.0.md)
 - [Internals](internals.md)
 - [Protocol types `protocol.d.ts`](../dist/protocol.d.ts)
-- [Cinematic showcase film](https://github.com/ticktoon/ticktoon/blob/main/showcases/cinematic-demo/film.ts)
+- [Cinematic showcase film](https://github.com/ticktoon/ticktoon-showcases/blob/main/cinematic-demo/film.ts)

@@ -38,7 +38,6 @@ src/
   compiler/                Node-only TypeScript 打包、QA、source map 定位
 workbench/                 项目工作台页面与构建入口
 homepage/                  静态官网与演示媒体
-showcases/                 可运行的案例影片
 templates/                 共享脚手架 + starter/intro 模板覆盖层
 ```
 
