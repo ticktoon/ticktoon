@@ -80,7 +80,7 @@ There is no scene lifecycle, page entry convention, or standalone frontend app. 
 | --- | --- |
 | `npx ticktoon init [dir]` | Create or refresh a project; defaults to the current directory. `--open` opens the workbench, and `--template intro` selects the fuller promo scaffold. |
 | `npx ticktoon <project-name>` | Shorthand for `init <project-name>`. |
-| `npx ticktoon workbench [dir] [--projects-root=<dir>]` | Open or reuse the Studio showing `dir`; `--projects-root` temporarily sets the picker parent without writing user config; see [Workbench](#workbench). |
+| `npx ticktoon workbench [dir]` | Open or reuse the Studio showing `dir`; use `.` to open the current project, or list its child projects when the current directory is a project collection; see [Workbench](#workbench). |
 | `npx ticktoon config [--projects-root=<dir>]` | Show or set the parent folder the Studio project picker scans; see [Workbench](#workbench). |
 | `npx ticktoon reload` | Recompile and refresh the active workbench after editing. |
 | `npx ticktoon shot <times...>` | Capture PNGs at the specified times into `.ticktoon/shots/`. |
@@ -110,7 +110,7 @@ The browser editor: playback, timeline, annotations, MP4 export. Every project s
 | `npx ticktoon workbench [dir]` | Open the Studio showing `dir`; an existing Studio switches in place, with no second instance and no restart |
 | `npx ticktoon init [dir] --open` | Create or refresh a project, then join the same long-lived Studio: switch to it if one runs, start one if not |
 | `npx ticktoon workbench` | With no active Studio, open an empty one and pick a project in the top bar |
-| `npx ticktoon workbench --projects-root <dir>` | Open or update an empty Studio whose picker scans `<dir>`; useful for showcase repositories |
+| `npx ticktoon workbench .` | Open the current project, or open a project picker for all child projects when run from a showcase folder |
 | `npx ticktoon workbench --no-open` | No window: the page lives in a private throwaway headless Chrome and the URL is printed for the user to open |
 | `npx ticktoon workbench --detach` | Start in the background and print the URL |
 | `npx ticktoon workbench --status` | Probe only, start nothing, print JSON (fields below) |
@@ -128,7 +128,7 @@ The browser editor: playback, timeline, annotations, MP4 export. Every project s
 
 | Item | Location / meaning |
 | --- | --- |
-| Folder the picker scans | `npx ticktoon workbench --projects-root <dir>` for a one-command temporary root, or `npx ticktoon config --projects-root <dir>` to persist it; without a setting the current project's parent is used, or the current directory for an empty Studio |
+| Folder the picker scans | `npx ticktoon workbench .` uses the current directory when it contains child projects; otherwise `npx ticktoon config --projects-root <dir>` persists a parent folder, with the current project's parent or current directory as the default |
 | Runtime state | `~/.ticktoon/workbench.json`, one global file whose `dir` tracks the displayed project |
 | User config | `~/.ticktoon/config.json` |
 | Port | Stable 3473, incremented when busy |

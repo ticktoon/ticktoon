@@ -100,7 +100,7 @@ function printUsage() {
     '',
     '  <项目名>               新建独立项目文件夹并初始化（init <项目名> 的简写）',
     '  init [目录] [--force] [--open] [--template=starter|intro]  初始化/刷新；--open 打开编辑器',
-    '  workbench [目录] [--projects-root=<目录>] [--detach] [--no-open] [--status]  打开编辑器；可不带目录，先开工作台再从页面下拉框选项目；--projects-root 临时指定下拉框扫描父目录，不写入全局配置；单个常驻 studio 服务多个项目，带目录复用时会原地切项目并尝试刷新受管 Chrome 页面（找不到标签页则返回 URL 提示手动刷新，不新开 Chrome）；--no-open 不弹窗口、只打印 URL（交给用户自己打开）；--detach 后台启动并返回 URL；--status 只探测工作台状态并输出 JSON，不启动',
+    '  workbench [目录] [--detach] [--no-open] [--status]  打开编辑器；目录传 . 时，当前目录是项目就打开项目，否则列出当前目录下的所有项目；可不带目录，先开工作台再从页面下拉框选项目；单个常驻 studio 服务多个项目，带目录复用时会原地切项目并尝试刷新受管 Chrome 页面（找不到标签页则返回 URL 提示手动刷新，不新开 Chrome）；--no-open 不弹窗口、只打印 URL（交给用户自己打开）；--detach 后台启动并返回 URL；--status 只探测工作台状态并输出 JSON，不启动',
     '  config [--projects-root=<目录>]  查看/设置 studio 项目下拉框扫描的父目录；传空值清除',
     '  reload                 重新编译并刷新当前工作台页面（仅附加受管 Chrome，找不到标签页则提示手动刷新）',
     '  compile [目录]         多文件合成编译与资源检查，不启动浏览器（--out 输出 JS）',
@@ -147,7 +147,7 @@ function printAccessCard(dir, film) {
     '  npx ticktoon render --out out/film.mp4',
     '  npx ticktoon reload                改完代码后主动刷新编辑器',
     '  npx ticktoon workbench             打开编辑器（可不带目录，进页面再选项目；--detach 后台常驻；--no-open 不弹窗口；--status 只探测状态）',
-    '  npx ticktoon workbench --projects-root=<目录>   临时指定 studio 项目下拉框的扫描父目录',
+    '  npx ticktoon workbench .   打开当前项目；当前目录是项目集合时，列出其中所有项目',
     '  npx ticktoon config --projects-root=<目录>   设置 studio 项目下拉框的扫描父目录',
   ];
   if (film) lines.push('', `  当前 film：${film.width}×${film.height} · ${film.fps} fps · ${film.duration.toFixed(2)}s`);
@@ -232,8 +232,7 @@ function printArchived(result) {
  * the parent of the current project when unset. This is what the Studio picker
  * scans and what POST /project validates against.
  */
-async function resolveProjectsRoot(dir, override) {
-  if (typeof override === 'string' && override.trim()) return path.resolve(process.cwd(), override);
+async function resolveProjectsRoot(dir) {
   const settings = await readUserSettings();
   return settings.projectsRoot ?? (dir ? path.dirname(dir) : process.cwd());
 }
@@ -417,9 +416,8 @@ async function detachWorkbench(dir, options = {}) {
   await mkdir(stateDir, { recursive: true });
   const logPath = path.join(stateDir, 'workbench.log');
   const log = await open(logPath, 'a');
-  const args = [fileURLToPath(import.meta.url), 'workbench', ...(dir ? ['.'] : [])];
+  const args = [fileURLToPath(import.meta.url), 'workbench', ...(dir || options.projectsRoot ? ['.'] : [])];
   if (options.outDir) args.push('--out', options.outDir);
-  if (options.projectsRoot) args.push('--projects-root', options.projectsRoot);
   if (options.noOpen === true) args.push('--no-open');
 
   let spawnError = null;
@@ -548,20 +546,33 @@ async function main() {
     }
 
     case 'workbench': {
-      if (positional.length > 1) throw new Error('用法：ticktoon workbench [目录] [--projects-root=<目录>]');
-      if (flags['projects-root'] === true) throw new Error('--projects-root 需要一个目录');
-      const explicitProjectsRoot = typeof flags['projects-root'] === 'string'
-        ? path.resolve(process.cwd(), flags['projects-root'])
-        : undefined;
-      if (explicitProjectsRoot) {
-        try {
-          if (!(await stat(explicitProjectsRoot)).isDirectory()) throw new Error('not a directory');
-        } catch {
-          throw new Error(`项目父目录不存在或不是目录：${explicitProjectsRoot}`);
-        }
+      if (positional.length > 1) throw new Error('用法：ticktoon workbench [目录]');
+      if (flags['projects-root'] !== undefined) {
+        throw new Error('workbench 不再支持 --projects-root；请在项目集合目录运行 npx ticktoon workbench .，或使用 config --projects-root 设置持久化父目录');
       }
-      const hasExplicitDir = Boolean(positional[0]) || typeof flags.project === 'string';
-      const dir = explicitProjectsRoot && !hasExplicitDir ? null : await currentProject(flags, positional[0] ?? null);
+      let dir;
+      let dotProjectsRoot;
+      if (positional[0] === '.' && typeof flags.project !== 'string') {
+        const cwd = process.cwd();
+        if (await isProjectDir(cwd)) {
+          dir = cwd;
+        } else {
+          const entries = await readdir(cwd, { withFileTypes: true });
+          const projects = [];
+          for (const entry of entries) {
+            if (!entry.isDirectory()) continue;
+            const child = path.join(cwd, entry.name);
+            if (await isProjectDir(child)) projects.push(child);
+          }
+          if (!projects.length) {
+            throw new Error('当前目录既不是 ticktoon 项目，也没有包含任何 ticktoon 子项目');
+          }
+          dotProjectsRoot = cwd;
+          dir = null;
+        }
+      } else {
+        dir = await currentProject(flags, positional[0] ?? null);
+      }
       // Probe only: report the live workbench for this project as JSON, without
       // starting or attaching to anything. readWorkbenchState() proves liveness
       // by fetching the URL, so a stale state file reports active:false.
@@ -584,7 +595,7 @@ async function main() {
       const options = {
         ...(outDir ? { outDir } : {}),
         ...(noOpen ? { noOpen: true } : {}),
-        ...(explicitProjectsRoot ? { projectsRoot: explicitProjectsRoot } : {}),
+        ...(dotProjectsRoot ? { projectsRoot: dotProjectsRoot } : {}),
       };
       if (flags.detach === true) {
         await detachWorkbench(dir, options);

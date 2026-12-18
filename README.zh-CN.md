@@ -80,7 +80,7 @@ my-film/
 | --- | --- |
 | `npx ticktoon init [dir]` | 创建或刷新项目；省略 `dir` 时使用当前目录。`--open` 打开工作台，`--template intro` 使用更完整的宣传片骨架。 |
 | `npx ticktoon <项目名>` | `init <项目名>` 的简写。 |
-| `npx ticktoon workbench [dir] [--projects-root=<目录>]` | 打开或复用 Studio 并显示 `dir`；`--projects-root` 临时指定下拉框父目录，不写入用户配置；详见[工作台](#工作台)。 |
+| `npx ticktoon workbench [dir]` | 打开或复用 Studio 并显示 `dir`；传 `.` 时打开当前项目，若当前目录是项目集合则列出全部子项目；详见[工作台](#工作台)。 |
 | `npx ticktoon config [--projects-root=<目录>]` | 查看或设置 Studio 项目下拉框扫描的父目录；详见[工作台](#工作台)。 |
 | `npx ticktoon reload` | 重新编译并刷新当前工作台；修改代码后使用。 |
 | `npx ticktoon shot <时间...>` | 截取指定时间的 PNG，写入 `.ticktoon/shots/`。 |
@@ -110,7 +110,7 @@ my-film/
 | `npx ticktoon workbench [dir]` | 打开 Studio 并显示 `dir`；已有 Studio 则原地切换，不另起、不重启 |
 | `npx ticktoon init [dir] --open` | 创建或刷新项目后接入同一个常驻 Studio：已有 Studio 就切过去，没有才启一个 |
 | `npx ticktoon workbench` | 没有活跃 Studio 时先开空 Studio，在顶栏下拉框选项目 |
-| `npx ticktoon workbench --projects-root <目录>` | 打开或更新空 Studio，让下拉框扫描 `<目录>`；适合 showcase 仓库 |
+| `npx ticktoon workbench .` | 打开当前项目；在 showcase 目录运行时打开项目选择器并列出全部子项目 |
 | `npx ticktoon workbench --no-open` | 不弹窗口，页面放在私有的一次性无头 Chrome，只打印 URL 交给用户自己打开 |
 | `npx ticktoon workbench --detach` | 后台启动并返回 URL |
 | `npx ticktoon workbench --status` | 只探测、不启动，输出 JSON（字段见下） |
@@ -128,7 +128,7 @@ my-film/
 
 | 项 | 位置 / 说明 |
 | --- | --- |
-| 下拉框扫描的父目录 | `npx ticktoon workbench --projects-root <目录>` 可一次性临时指定，或用 `npx ticktoon config --projects-root <目录>` 持久化；未设置时取当前项目父目录，空 Studio 无项目时取当前目录 |
+| 下拉框扫描的父目录 | `npx ticktoon workbench .` 在当前目录包含子项目时使用当前目录；也可用 `npx ticktoon config --projects-root <目录>` 持久化，未设置时取当前项目父目录，空 Studio 无项目时取当前目录 |
 | 运行时状态 | `~/.ticktoon/workbench.json`，全局单份，`dir` 记录当前显示的项目 |
 | 用户配置 | `~/.ticktoon/config.json` |
 | 端口 | 固定 3473，占用则顺延 |
