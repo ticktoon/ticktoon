@@ -1172,6 +1172,24 @@ async function exportCurrent(): Promise<void> {
   if (exporting || annotating || !host.__ticktoonExport) return;
   exporting = true;
   setControlsEnabled(player !== null);
+
+  // Ask for the destination before rendering. `showSaveFilePicker` needs the
+  // click's user activation, and the user may cancel: rendering first would
+  // spend a whole encode on a file that never gets written.
+  const fileName = exportFileName();
+  const picker = savePicker();
+  let handle: { createWritable(): Promise<WritableFile> } | null = null;
+  if (picker) {
+    try {
+      handle = await picker({ suggestedName: fileName, types: fileTypes('video/mp4', '.mp4') });
+    } catch (error) {
+      exporting = false;
+      setControlsEnabled(player !== null);
+      if (!(error instanceof DOMException && error.name === 'AbortError')) showActionError(error);
+      return;
+    }
+  }
+
   exportPhase = 'preparing';
   exportProgress = 0;
   renderExportLabel();
@@ -1197,12 +1215,9 @@ async function exportCurrent(): Promise<void> {
   releaseLock(token);
 
   try {
-    // One name for both branches: the picker and the download fallback must
-    // agree, and the stamp is fixed at the moment the file is written.
-    const fileName = exportFileName();
-    const picker = savePicker();
-    if (picker) {
-      const handle = await picker({ suggestedName: fileName, types: fileTypes('video/mp4', '.mp4') });
+    // The name was fixed before the picker opened, so the handle and the
+    // fallback download agree.
+    if (handle) {
       await saveStream(stream, handle);
     } else {
       const chunks: Uint8Array[] = [];
