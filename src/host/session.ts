@@ -397,10 +397,12 @@ export class HostSession {
       // A running `workbench` already owns a page for this project: reuse it
       // instead of navigating the window to a second server that dies when this
       // short-lived command exits. A headless batch session never shares it.
-      // An empty workbench cannot be reused from state — it has no project dir.
-      sharedWorkbench = emptyWorkbench || options.reuseWorkbench === false || options.headless
+      // An empty Studio has no project dir, but an attach-only refresh may still
+      // reuse it after the CLI updates its projects-root in place.
+      const reuseEmptyWorkbench = emptyWorkbench && options.reuseWorkbench !== false && options.attachOnly === true;
+      sharedWorkbench = options.reuseWorkbench === false || options.headless
         ? null
-        : await readWorkbenchState();
+        : (project || reuseEmptyWorkbench ? await readWorkbenchState() : null);
       if (sharedWorkbench) {
         url = sharedWorkbench.url;
         sharedPage = true;
@@ -537,6 +539,9 @@ export class HostSession {
         }
       } else if (emptyWorkbench) {
         // The page boots into "choose a project" and still reports readiness.
+        // An attach-only root change reloads the existing page so the picker is
+        // rebuilt even when the Studio currently has no project selected.
+        if (sharedPage && options.reloadWorkbench) await connection.reload(readyTimeout);
         await connection.waitFor(PAGE_READY, readyTimeout);
         const ready = await connection.evaluate<{ needProject?: boolean } | null>('window.__ticktoonReady');
         needProject = ready?.needProject === true;

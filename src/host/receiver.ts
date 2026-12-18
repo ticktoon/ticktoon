@@ -320,6 +320,33 @@ export async function startFrameReceiver(options: HostServerOptions = {}): Promi
       return;
     }
 
+    if (request.method === 'POST' && url.pathname === '/projects-root') {
+      if (!projectsRoot) {
+        send(response, 404, 'this session cannot configure projects');
+        return;
+      }
+      void (async () => {
+        try {
+          const payload = await readJsonBody(request, 64 * 1024) as Record<string, unknown>;
+          const requested = typeof payload.projectsRoot === 'string' ? path.resolve(payload.projectsRoot) : '';
+          if (!requested) throw new Error('缺少项目父目录 projectsRoot');
+          try {
+            if (!(await stat(requested)).isDirectory()) throw new Error('not a directory');
+          } catch {
+            throw new Error(`项目父目录不存在或不是目录：${requested}`);
+          }
+          projectsRoot = requested;
+          send(response, 200, JSON.stringify({ ok: true, projectsRoot }), 'application/json; charset=utf-8');
+        } catch (error) {
+          send(response, 400, JSON.stringify({
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          }), 'application/json; charset=utf-8');
+        }
+      })();
+      return;
+    }
+
     if (request.method === 'POST' && url.pathname === '/project') {
       // `projectRoot` may be absent: an empty Studio is started with only a
       // projectsRoot, and its first project selection arrives through here.
@@ -337,8 +364,9 @@ export async function startFrameReceiver(options: HostServerOptions = {}): Promi
           const fromCli = payload.fromCli === true;
           // The caller may refresh the configured parent on each switch, so a
           // config change takes effect without restarting the Studio.
-          const configuredRoot = typeof payload.projectsRoot === 'string' && payload.projectsRoot.trim()
-            ? path.resolve(payload.projectsRoot)
+          const hasConfiguredRoot = typeof payload.projectsRoot === 'string' && Boolean(payload.projectsRoot.trim());
+          const configuredRoot = hasConfiguredRoot
+            ? path.resolve(payload.projectsRoot as string)
             : projectsRoot;
           if (!configuredRoot) throw new Error('未设置项目父目录');
           const root = path.resolve(configuredRoot);
@@ -354,8 +382,9 @@ export async function startFrameReceiver(options: HostServerOptions = {}): Promi
           projectRoot = requested;
           assetRoot = path.join(requested, 'assets');
           // Keep the user's configured picker root: switching to a project that
-          // lives elsewhere must not shrink the dropdown to that folder.
-          if (!fromCli) projectsRoot = root;
+          // lives elsewhere must not shrink the dropdown to that folder. An
+          // explicit root from the CLI still replaces it for this Studio.
+          if (!fromCli || hasConfiguredRoot) projectsRoot = root;
           try {
             await onSwitchProject?.(requested);
           } catch (error) {

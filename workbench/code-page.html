@@ -60,6 +60,16 @@
         font-weight: 500;
         white-space: nowrap;
       }
+      #powered-by {
+        flex: none;
+        color: #93A5B4;
+        font-size: 12px;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      #powered-by:hover {
+        color: #E9F1F7;
+      }
       #top .spacer {
         flex: 1;
       }
@@ -609,6 +619,7 @@
         <span class="spacer"></span>
         <button id="reload" type="button" data-i18n="action.reload" title="Reload film">Reload</button>
         <button id="locale" type="button" aria-label="Switch language">中文</button>
+        <a id="powered-by" href="https://github.com/ticktoon/ticktoon" target="_blank" rel="noreferrer">Powered by Ticktoon ↗</a>
       </div>
       <div id="mount"><canvas id="annotation-ink" data-i18n-aria-label="aria.annotationCanvas" aria-label="Annotation canvas"></canvas></div>
       <div id="controls" class="disabled">

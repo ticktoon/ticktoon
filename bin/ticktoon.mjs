@@ -100,7 +100,7 @@ function printUsage() {
     '',
     '  <项目名>               新建独立项目文件夹并初始化（init <项目名> 的简写）',
     '  init [目录] [--force] [--open] [--template=starter|intro]  初始化/刷新；--open 打开编辑器',
-    '  workbench [目录] [--detach] [--no-open] [--status]  打开编辑器；可不带目录，先开工作台再从页面下拉框选项目；单个常驻 studio 服务多个项目，带目录复用时会原地切项目并尝试刷新受管 Chrome 页面（找不到标签页则返回 URL 提示手动刷新，不新开 Chrome）；--no-open 不弹窗口、只打印 URL（交给用户自己打开）；--detach 后台启动并返回 URL；--status 只探测工作台状态并输出 JSON，不启动',
+    '  workbench [目录] [--projects-root=<目录>] [--detach] [--no-open] [--status]  打开编辑器；可不带目录，先开工作台再从页面下拉框选项目；--projects-root 临时指定下拉框扫描父目录，不写入全局配置；单个常驻 studio 服务多个项目，带目录复用时会原地切项目并尝试刷新受管 Chrome 页面（找不到标签页则返回 URL 提示手动刷新，不新开 Chrome）；--no-open 不弹窗口、只打印 URL（交给用户自己打开）；--detach 后台启动并返回 URL；--status 只探测工作台状态并输出 JSON，不启动',
     '  config [--projects-root=<目录>]  查看/设置 studio 项目下拉框扫描的父目录；传空值清除',
     '  reload                 重新编译并刷新当前工作台页面（仅附加受管 Chrome，找不到标签页则提示手动刷新）',
     '  compile [目录]         多文件合成编译与资源检查，不启动浏览器（--out 输出 JS）',
@@ -147,6 +147,7 @@ function printAccessCard(dir, film) {
     '  npx ticktoon render --out out/film.mp4',
     '  npx ticktoon reload                改完代码后主动刷新编辑器',
     '  npx ticktoon workbench             打开编辑器（可不带目录，进页面再选项目；--detach 后台常驻；--no-open 不弹窗口；--status 只探测状态）',
+    '  npx ticktoon workbench --projects-root=<目录>   临时指定 studio 项目下拉框的扫描父目录',
     '  npx ticktoon config --projects-root=<目录>   设置 studio 项目下拉框的扫描父目录',
   ];
   if (film) lines.push('', `  当前 film：${film.width}×${film.height} · ${film.fps} fps · ${film.duration.toFixed(2)}s`);
@@ -231,9 +232,22 @@ function printArchived(result) {
  * the parent of the current project when unset. This is what the Studio picker
  * scans and what POST /project validates against.
  */
-async function resolveProjectsRoot(dir) {
+async function resolveProjectsRoot(dir, override) {
+  if (typeof override === 'string' && override.trim()) return path.resolve(process.cwd(), override);
   const settings = await readUserSettings();
   return settings.projectsRoot ?? (dir ? path.dirname(dir) : process.cwd());
+}
+
+/** Updates a live Studio's picker root without changing the shown project. */
+async function updateStudioProjectsRoot(url, projectsRoot) {
+  const response = await fetch(new URL('/projects-root', url), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ projectsRoot }),
+    signal: AbortSignal.timeout(8000),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok || !body.ok) throw new Error(body.error ?? `更新项目父目录失败：HTTP ${response.status}`);
 }
 
 /** Asks a live Studio to switch to `dir` in place (never restarts it). */
@@ -260,7 +274,7 @@ async function refreshStudioPage(dir, reload = false) {
   let session = null;
   try {
     session = await openSession({
-      project: dir,
+      ...(dir ? { project: dir } : { emptyWorkbench: true }),
       reuseWorkbench: true,
       attachOnly: true,
       ...(reload ? { reloadWorkbench: true } : {}),
@@ -283,8 +297,9 @@ async function runWorkbench(dir, options, label) {
   // showing another project, switch in place instead of starting a second one
   // or stopping the existing process.
   const existing = await readWorkbenchState();
-  const projectsRoot = await resolveProjectsRoot(dir);
+  const projectsRoot = options.projectsRoot ?? await resolveProjectsRoot(dir);
   if (existing) {
+    const rootChanged = Boolean(options.projectsRoot);
     // A no-arg call just wants a Studio: reuse whatever project it shows.
     if (dir && path.resolve(existing.dir) !== path.resolve(dir)) {
       await switchStudioProject(existing.url, dir, projectsRoot);
@@ -294,11 +309,16 @@ async function runWorkbench(dir, options, label) {
       process.stdout.write(`工作台已在运行  ${existing.url}  已切换到项目 ${path.basename(dir)}${refreshed.ok ? ' 并刷新页面' : ''}\n`);
       if (!refreshed.ok) process.stdout.write(`  未找到 Ticktoon 管理的标签页，服务已切换；请在已打开的 ${existing.url} 页面手动刷新（${refreshed.error}）\n`);
     } else if (dir) {
-      // Same project: reload it in place so regenerated film/code shows up
-      // without the user pressing reload. No project arg stays a pure probe.
-      const refreshed = await refreshStudioPage(dir);
+      // Same project: an explicit projects-root still refreshes the picker root.
+      if (rootChanged) await switchStudioProject(existing.url, dir, projectsRoot);
+      const refreshed = await refreshStudioPage(dir, rootChanged);
       process.stdout.write(`工作台已在运行  ${existing.url}  当前项目 ${path.basename(existing.dir)}${refreshed.ok ? '  已刷新页面' : ''}\n`);
       if (!refreshed.ok) process.stdout.write(`  未找到 Ticktoon 管理的标签页，服务保持不变；请在已打开的 ${existing.url} 页面手动刷新（${refreshed.error}）\n`);
+    } else if (rootChanged) {
+      await updateStudioProjectsRoot(existing.url, projectsRoot);
+      const refreshed = await refreshStudioPage(null, true);
+      process.stdout.write(`工作台已在运行  ${existing.url}  项目父目录已更新为 ${projectsRoot}${refreshed.ok ? ' 并刷新页面' : ''}\n`);
+      if (!refreshed.ok) process.stdout.write(`  未找到 Ticktoon 管理的标签页，请在已打开的 ${existing.url} 页面手动刷新（${refreshed.error}）\n`);
     } else {
       const what = existing.dir ? `当前项目 ${path.basename(existing.dir)}` : '尚未选择项目，请在页面下拉框中选择';
       process.stdout.write(`工作台已在运行  ${existing.url}  ${what}\n  复用现有服务，未启动新实例\n`);
@@ -355,13 +375,13 @@ async function runWorkbench(dir, options, label) {
 /** Starts the normal foreground workbench as a detached child and waits until its URL is live. */
 async function detachWorkbench(dir, options = {}) {
   const existing = await readWorkbenchState();
+  const projectsRoot = options.projectsRoot ?? await resolveProjectsRoot(dir);
   if (existing) {
     // An empty Studio has no project yet (`dir` is the empty string, which
     // path.resolve() would read as the current directory), so it always takes
     // the switch branch instead of looking like "already showing this one".
     const showing = existing.dir ? path.resolve(existing.dir) : null;
     if (dir && showing !== path.resolve(dir)) {
-      const projectsRoot = await resolveProjectsRoot(dir);
       await switchStudioProject(existing.url, dir, projectsRoot);
       const state = await readWorkbenchFile();
       if (state) await writeWorkbenchState({ ...state, dir });
@@ -370,12 +390,22 @@ async function detachWorkbench(dir, options = {}) {
         process.stdout.write(`工作台已在运行  ${existing.url}  已切换到项目 ${path.basename(dir)}${refreshed.ok ? ' 并刷新页面' : ''}\n`);
         if (!refreshed.ok) process.stdout.write(`  未找到 Ticktoon 管理的标签页，服务已切换；请在已打开的 ${existing.url} 页面手动刷新（${refreshed.error}）\n`);
       }
-    } else {
-      const refreshed = dir ? await refreshStudioPage(dir) : null;
+    } else if (dir) {
+      if (options.projectsRoot) await switchStudioProject(existing.url, dir, projectsRoot);
+      const refreshed = await refreshStudioPage(dir, Boolean(options.projectsRoot));
       if (!options.silent) {
-        process.stdout.write(`工作台已在运行  ${existing.url}${refreshed?.ok ? '  已刷新页面' : ''}\n  pid ${existing.pid}\n`);
-        if (refreshed && !refreshed.ok) process.stdout.write(`  未找到 Ticktoon 管理的标签页，服务保持不变；请在已打开的 ${existing.url} 页面手动刷新（${refreshed.error}）\n`);
+        process.stdout.write(`工作台已在运行  ${existing.url}${refreshed.ok ? '  已刷新页面' : ''}\n  pid ${existing.pid}\n`);
+        if (!refreshed.ok) process.stdout.write(`  未找到 Ticktoon 管理的标签页，服务保持不变；请在已打开的 ${existing.url} 页面手动刷新（${refreshed.error}）\n`);
       }
+    } else if (options.projectsRoot) {
+      await updateStudioProjectsRoot(existing.url, projectsRoot);
+      const refreshed = await refreshStudioPage(null, true);
+      if (!options.silent) {
+        process.stdout.write(`工作台已在运行  ${existing.url}  项目父目录已更新为 ${projectsRoot}${refreshed.ok ? ' 并刷新页面' : ''}\n  pid ${existing.pid}\n`);
+        if (!refreshed.ok) process.stdout.write(`  未找到 Ticktoon 管理的标签页，请在已打开的 ${existing.url} 页面手动刷新（${refreshed.error}）\n`);
+      }
+    } else {
+      if (!options.silent) process.stdout.write(`工作台已在运行  ${existing.url}\n  pid ${existing.pid}\n`);
     }
     return readWorkbenchFile();
   }
@@ -389,6 +419,7 @@ async function detachWorkbench(dir, options = {}) {
   const log = await open(logPath, 'a');
   const args = [fileURLToPath(import.meta.url), 'workbench', ...(dir ? ['.'] : [])];
   if (options.outDir) args.push('--out', options.outDir);
+  if (options.projectsRoot) args.push('--projects-root', options.projectsRoot);
   if (options.noOpen === true) args.push('--no-open');
 
   let spawnError = null;
@@ -517,8 +548,20 @@ async function main() {
     }
 
     case 'workbench': {
-      if (positional.length > 1) throw new Error('用法：ticktoon workbench [目录]');
-      const dir = await currentProject(flags, positional[0] ?? null);
+      if (positional.length > 1) throw new Error('用法：ticktoon workbench [目录] [--projects-root=<目录>]');
+      if (flags['projects-root'] === true) throw new Error('--projects-root 需要一个目录');
+      const explicitProjectsRoot = typeof flags['projects-root'] === 'string'
+        ? path.resolve(process.cwd(), flags['projects-root'])
+        : undefined;
+      if (explicitProjectsRoot) {
+        try {
+          if (!(await stat(explicitProjectsRoot)).isDirectory()) throw new Error('not a directory');
+        } catch {
+          throw new Error(`项目父目录不存在或不是目录：${explicitProjectsRoot}`);
+        }
+      }
+      const hasExplicitDir = Boolean(positional[0]) || typeof flags.project === 'string';
+      const dir = explicitProjectsRoot && !hasExplicitDir ? null : await currentProject(flags, positional[0] ?? null);
       // Probe only: report the live workbench for this project as JSON, without
       // starting or attaching to anything. readWorkbenchState() proves liveness
       // by fetching the URL, so a stale state file reports active:false.
@@ -538,7 +581,11 @@ async function main() {
       // No project is fine here: the Studio opens empty and the user picks a
       // project from the top-bar dropdown. All other commands still need one.
       const noOpen = flags['no-open'] === true;
-      const options = { ...(outDir ? { outDir } : {}), ...(noOpen ? { noOpen: true } : {}) };
+      const options = {
+        ...(outDir ? { outDir } : {}),
+        ...(noOpen ? { noOpen: true } : {}),
+        ...(explicitProjectsRoot ? { projectsRoot: explicitProjectsRoot } : {}),
+      };
       if (flags.detach === true) {
         await detachWorkbench(dir, options);
         return;
