@@ -4,7 +4,7 @@ import { AssetStream, type AssetStreamOptions, type AssetStreamStats } from './r
 import type { ThreeModule, ThreeRenderer } from './film/three-layer.js';
 import type { ModelParser } from './film/model-manager.js';
 import type { RuntimeFilm } from './protocol.js';
-import { defaultCanvasFactory, type CanvasFactory } from './runtime/canvas.js';
+import { defaultCanvasFactory, resetCanvas, type CanvasFactory } from './runtime/canvas.js';
 import { TicktoonError } from './runtime/errors.js';
 import { ResourcePool, type ResourcePoolOptions, type ResourcePoolStats } from './runtime/resource-pool.js';
 import { validateFilm } from './runtime/validate.js';
@@ -40,6 +40,8 @@ export class Player {
   private readonly factory: CanvasFactory;
   private threeRenderer: ThreeRenderer | null = null;
   private renderQueue: Promise<unknown> = Promise.resolve();
+  /** Last fully painted frame, used to keep the surface non-black while a later frame waits on async assets. */
+  private lastGoodFrame: HTMLCanvasElement | null = null;
   private disposed = false;
 
   constructor(input: unknown, options: PlayerOptions = {}) {
@@ -170,15 +172,42 @@ export class Player {
     return renderer;
   }
 
+  /** Copy the current surface into the retained snapshot canvas. */
+  private captureGoodFrame(): void {
+    if (this.disposed) return;
+    if (!this.lastGoodFrame) {
+      this.lastGoodFrame = this.factory(this.film.width, this.film.height);
+    }
+    const snapshot = this.lastGoodFrame;
+    const snapshotCtx = snapshot.getContext('2d');
+    const surfaceCtx = this.canvas.getContext('2d');
+    if (!snapshotCtx || !surfaceCtx) return;
+    resetCanvas(snapshotCtx);
+    snapshotCtx.drawImage(this.canvas, 0, 0);
+  }
+
+  /** Re-paint the last complete frame so async asset waits never expose a cleared, black surface. */
+  private restoreGoodFrame(): void {
+    if (this.disposed || !this.lastGoodFrame) return;
+    const surfaceCtx = this.canvas.getContext('2d');
+    if (!surfaceCtx) return;
+    resetCanvas(surfaceCtx);
+    surfaceCtx.drawImage(this.lastGoodFrame, 0, 0);
+  }
+
   private async renderWithRetry(frame: number): Promise<number> {
     await this.ready;
     for (;;) {
       const started = performance.now();
       try {
         this.tick(frame);
+        this.captureGoodFrame();
         return performance.now() - started;
       } catch (error) {
         if (!(error instanceof AssetPending)) throw error;
+        // tick() cleared the surface before the pending asset threw. Show the
+        // previous complete frame while decoding, instead of the black canvas.
+        this.restoreGoodFrame();
         await error.ready;
         if (this.disposed) throw new TicktoonError('Player was disposed while loading a resource', { frame });
       }
@@ -188,6 +217,11 @@ export class Player {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    if (this.lastGoodFrame) {
+      this.lastGoodFrame.width = 1;
+      this.lastGoodFrame.height = 1;
+      this.lastGoodFrame = null;
+    }
     this.inner.dispose();
     this.assets.dispose();
     if (this.ownsPool) this.pool.dispose();

@@ -27,30 +27,20 @@
 
 <br>
 
-<p align="center">
-  <a href="https://ticktoon.github.io/ticktoon/homepage/">
-    <img src="https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon_studio.jpg" alt="Ticktoon 工作台截图" width="100%">
-  </a>
-</p>
-
-<p align="center"><sub>Ticktoon 工作台</sub></p>
-
 ## 快速开始
 
-需要 **Node 22+** 和 **Chrome**。无需外部 FFmpeg、bundler 或开发服务器。
+需要 Node 22+ 和 Chrome。对 Agent 说：
 
-```bash
-npx ticktoon init my-film --open
-```
+> 执行 `npx ticktoon init my-film`。制作一个关于「主题」的 10 秒竖版视频。
 
-一条命令完成项目创建、依赖安装并打开工作台。把 `my-film` 换成 `.`，可在当前空目录初始化。
+Agent 会自动安装 Ticktoon → 创建 `my-film` 项目 → 编写画面 → 编译与画面自检 → 打开预览工作台，交给你验收和导出。
 
 ## 为什么是 Ticktoon
 
 | | |
 |---|---|
 | **01 / 绝对时间，逐帧确定**<br>所有画面由 `frame / fps` 推导。Seek、截帧和导出求值同一帧。 | **02 / Canvas + Three.js**<br>自由组合 2D 绘制、WebGL 图层、GLB 模型、字体、图片、视频和数据素材。 |
-| **03 / 直接编码为 MP4**<br>Canvas 帧直接进入 WebCodecs 与 MP4 muxer，不做 DOM 截图，也不需要逐帧图片序列。 | **04 / 为创作与 Agent 设计**<br>工作台提供播放、时间轴、圈注和导出；`AGENTS.md`、资源类型与编译诊断让 Agent 能自查和修复。 |
+| **03 / 直接编码为 MP4**<br>Canvas 帧直接进入 WebCodecs 与 MP4 muxer，不做 DOM 截图，也不需要逐帧图片序列。 | **04 / 为创作与 Agent 设计**<br>工作台提供播放、时间轴、圈注和导出；创作契约（`AGENTS.md`）随引擎发布，加上资源类型与编译诊断，让 Agent 能自查和修复。 |
 
 ## 一个文件夹，就是一部影片
 
@@ -61,15 +51,10 @@ my-film/
 ├─ assets/              # 图片、字体、音频、视频、GLB、数据
 ├─ ticktoon.json        # 尺寸、fps、时长、资源声明
 ├─ timeline.json        # 文件音频与字幕 cues
-└─ AGENTS.md            # Agent 创作契约
+└─ README.md            # 生成物，指向引擎里的创作契约
 ```
 
 没有 scene 生命周期、页面入口约定或独立前端工程。文件组织、import 和转场由普通 TypeScript 代码负责，运行时始终是一条绝对时间线。
-
-## 如何使用
-
-* **手动创作：** 编辑 `film.ts` 和 `scenes/`，运行 `npx ticktoon reload`，即可在工作台预览、圈注并导出 MP4。
-* **Agent 平台：** 先对 Agent 说“帮我执行 `npx ticktoon init my-film --open`”，然后直接提需求：“用 Ticktoon 制作 xxx”。
 
 ## 与其他工具的区别
 
@@ -84,7 +69,7 @@ my-film/
 - **3.0 更新说明：** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/release-3.0.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/release-3.0.zh-CN.md)
 - **引擎使用与安装：** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.zh-CN.md)
 - **内部实现与资源模型：** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/internals.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/internals.zh-CN.md)
-- **Agent 创作契约：** [`templates/shared/AGENTS.md`](templates/shared/AGENTS.md)
+- **Agent 创作契约：** [`docs/AGENTS.md`](docs/AGENTS.md)
 - **本地开发：** [CONTRIBUTING.md](CONTRIBUTING.md)
 - **协议类型：** [`src/protocol.ts`](src/protocol.ts)（仓库源码；npm 包内为 `dist/protocol.d.ts`）
 - **多文件编译器与 source map 诊断：** `ticktoon/compiler`
@@ -95,17 +80,74 @@ my-film/
 | --- | --- |
 | `npx ticktoon init [dir]` | 创建或刷新项目；省略 `dir` 时使用当前目录。`--open` 打开工作台，`--template intro` 使用更完整的宣传片骨架。 |
 | `npx ticktoon <项目名>` | `init <项目名>` 的简写。 |
-| `npx ticktoon workbench [dir]` | 打开项目工作台；`--detach` 在后台启动并返回 URL。 |
+| `npx ticktoon workbench [dir]` | 打开或复用 Studio 并显示 `dir`；详见[工作台](#工作台)。 |
+| `npx ticktoon config [--projects-root=<目录>]` | 查看或设置 Studio 项目下拉框扫描的父目录；详见[工作台](#工作台)。 |
 | `npx ticktoon reload` | 重新编译并刷新当前工作台；修改代码后使用。 |
 | `npx ticktoon shot <时间...>` | 截取指定时间的 PNG，写入 `.ticktoon/shots/`。 |
 | `npx ticktoon sheet [时间...]` | 生成联系表；常用参数为 `--evenly 5` 和 `--columns 3`。 |
-| `npx ticktoon render` | 渲染整片并导出 MP4；用 `--out out/film.mp4` 指定输出路径。 |
+| `npx ticktoon render` | 渲染整片并导出 MP4；不带 `--out` 时写入 `.ticktoon/exports/<项目名>-<时间戳>.mp4`，也可用 `--out out/film.mp4` 指定路径。 |
 | `npx ticktoon compile [dir]` | 执行多文件合成编译与资源检查，不启动浏览器；`--out film.js` 可输出合成结果。 |
 | `npx ticktoon feedback` | 列出未处理圈注；`--json` 输出 JSON。`resolve` / `dismiss` / `delete <id>` 处理指定圈注。 |
 | `npx ticktoon close` | 停止当前工作台并关闭宿主浏览器。 |
 | `npm run check` | 在项目内执行 TypeScript 类型检查和多文件编译。 |
 
-`shot`、`sheet`、`render`、`compile` 和 `feedback` 可用 `--project <dir>` 指定项目；在项目目录内运行时可以省略。`shot` / `sheet` / `render` 使用独立临时会话，不依赖也不会关闭正在运行的 Studio；需要交互审片和圈注时显式启动 `workbench`。完整参数可运行 `npx ticktoon --help` 查看。
+`shot`、`sheet`、`render`、`compile` 和 `feedback` 可用 `--project <dir>` 指定项目；在项目目录内运行时可以省略。完整参数可运行 `npx ticktoon --help` 查看。
+
+## 工作台
+
+浏览器里的编辑器：播放、时间轴、圈注、导出 MP4。所有项目共用同一个常驻 Studio，切换项目不会关闭它。
+
+<p align="center">
+  <a href="https://ticktoon.github.io/ticktoon/homepage/">
+    <img src="https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon_studio.jpg" alt="Ticktoon 工作台截图" width="100%">
+  </a>
+</p>
+
+<p align="center"><sub>Ticktoon 工作台</sub></p>
+
+| 命令 | 用途 |
+| --- | --- |
+| `npx ticktoon workbench [dir]` | 打开 Studio 并显示 `dir`；已有 Studio 则原地切换，不另起、不重启 |
+| `npx ticktoon init [dir] --open` | 创建或刷新项目后接入同一个常驻 Studio：已有 Studio 就切过去，没有才启一个 |
+| `npx ticktoon workbench` | 没有活跃 Studio 时先开空 Studio，在顶栏下拉框选项目 |
+| `npx ticktoon workbench --no-open` | 不弹窗口，页面放在私有的一次性无头 Chrome，只打印 URL 交给用户自己打开 |
+| `npx ticktoon workbench --detach` | 后台启动并返回 URL |
+| `npx ticktoon workbench --status` | 只探测、不启动，输出 JSON（字段见下） |
+| `npx ticktoon reload` | 重新编译并刷新当前页面 |
+| `npx ticktoon close` | 停止工作台并关闭宿主浏览器 |
+
+### 复用与刷新
+
+- 带目录复用时通过 CDP 刷新页面：切项目整页重载，同项目就地重建影片并保留播放位置，不用手动点刷新。
+- 自动刷新只对 Ticktoon 受管 Chrome 生效。标签页已关闭、或页面在你自己的浏览器打开时，命令只返回 URL 并提示手动刷新，不会另开 Chrome。
+- Agent 只把 URL 文本交给你、由你自己打开：它不替你开宿主预览面板，因为你可能已经有这个地址的标签页，面板只会多出一块重复视图。
+- 顶栏下拉框切换项目同样原地重编译，圈注与资源跟随当前显示的项目。
+
+### 项目来源与状态
+
+| 项 | 位置 / 说明 |
+| --- | --- |
+| 下拉框扫描的父目录 | `npx ticktoon config --projects-root <目录>`；未设置时取当前项目父目录，空 Studio 无项目时取当前目录 |
+| 运行时状态 | `~/.ticktoon/workbench.json`，全局单份，`dir` 记录当前显示的项目 |
+| 用户配置 | `~/.ticktoon/config.json` |
+| 端口 | 固定 3473，占用则顺延 |
+| 命令行显式指定 | `npx ticktoon workbench <目录>` 可以打开父目录之外的任意 ticktoon 项目（例如仓库自带的 playground）；此时下拉框会临时补上当前项目，父目录设置不变 |
+
+`workbench --status` 的 JSON：
+
+| 字段 | 含义 |
+| --- | --- |
+| `active` | 是否已有活跃 Studio |
+| `url` | 页面地址 |
+| `dir` | 当前显示的项目；空 Studio 未选项目时为空串 |
+| `pid` | Studio 进程号，用于确认是否还活着 |
+| `headless` | `false` 是用户手动开的有窗口 Studio；`true` 是 agent 起的无头工作台 |
+
+不用 `workbench` 也能出图：`shot` / `sheet` / `render` 在一次性无头 Chrome（临时 profile，用完即关）中运行，不弹窗口，也不依赖、不会关闭正在运行的 Studio。
+
+## 上层应用接入
+
+把 Ticktoon 当渲染内核。上层应用用自己的 AI 工具生成项目文件，通过 CLI（`compile` / `shot` / `render`）或 `ticktoon/compiler` 驱动，工作台只承担预览和圈注。
 
 ## 许可证
 

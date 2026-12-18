@@ -27,30 +27,20 @@
 
 <br>
 
-<p align="center">
-  <a href="https://ticktoon.github.io/ticktoon/homepage/">
-    <img src="https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon_studio.jpg" alt="Ticktoon workbench screenshot" width="100%">
-  </a>
-</p>
-
-<p align="center"><sub>Ticktoon workbench</sub></p>
-
 ## Quick start
 
-Node 22+ and Chrome are required. No external FFmpeg, bundler, or dev server is needed.
+Node 22+ and Chrome are required. Tell the agent:
 
-```bash
-npx ticktoon init my-film --open
-```
+> Run `npx ticktoon init my-film`. Make a 10-second vertical video about [topic].
 
-One command creates the project, installs dependencies, and opens the workbench. Replace `my-film` with `.` to initialize the current empty directory.
+The agent installs Ticktoon → creates the `my-film` project → writes the visuals → compiles and self-checks the frames → opens the preview workbench for you to review and export.
 
 ## Why Ticktoon
 
 | | |
 |---|---|
 | **01 / Absolute, deterministic time**<br>Every frame is derived from `frame / fps`. Seek, frame capture, and export evaluate the same frame. | **02 / Canvas + Three.js**<br>Freely combine 2D drawing, WebGL layers, GLB models, fonts, images, video, and data assets. |
-| **03 / Direct MP4 encoding**<br>Canvas frames go straight into WebCodecs and the MP4 muxer. No DOM screenshots or frame-by-frame image sequence required. | **04 / Built for authors and agents**<br>The workbench provides playback, timelines, annotations, and export; `AGENTS.md`, typed resources, and compiler diagnostics help agents check and fix their work. |
+| **03 / Direct MP4 encoding**<br>Canvas frames go straight into WebCodecs and the MP4 muxer. No DOM screenshots or frame-by-frame image sequence required. | **04 / Built for authors and agents**<br>The workbench provides playback, timelines, annotations, and export; the authoring contract (`AGENTS.md`) ships with the engine, and typed resources plus compiler diagnostics help agents check and fix their work. |
 
 ## A folder is a film
 
@@ -61,15 +51,10 @@ my-film/
 ├─ assets/              # images, fonts, audio, video, GLB, data
 ├─ ticktoon.json        # dimensions, fps, duration, resource declarations
 ├─ timeline.json        # file audio and subtitle cues
-└─ AGENTS.md            # agent authoring contract
+└─ README.md            # generated; points at the engine's authoring contract
 ```
 
 There is no scene lifecycle, page entry convention, or standalone frontend app. File organization, imports, and transitions are handled by ordinary TypeScript; the runtime always remains one absolute timeline.
-
-## How to use
-
-* **Manual authoring:** Edit `film.ts` and `scenes/`, run `npx ticktoon reload`, then preview, annotate, and export MP4 in the workbench.
-* **Agent platforms:** First tell the agent, “Run `npx ticktoon init my-film --open` for me,” then give your request directly: “Use Ticktoon to make xxx.”
 
 ## How it differs
 
@@ -84,7 +69,7 @@ There is no scene lifecycle, page entry convention, or standalone frontend app. 
 - **3.0 release notes:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/release-3.0.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/release-3.0.zh-CN.md)
 - **Engine usage and installation:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.zh-CN.md)
 - **Internals and resource model:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/internals.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/internals.zh-CN.md)
-- **Agent authoring contract:** [`templates/shared/AGENTS.md`](templates/shared/AGENTS.md)
+- **Agent authoring contract:** [`docs/AGENTS.md`](docs/AGENTS.md)
 - **Local development:** [CONTRIBUTING.md](CONTRIBUTING.md)
 - **Protocol types:** [`src/protocol.ts`](src/protocol.ts) (source; `dist/protocol.d.ts` in the npm package)
 - **Multi-file compiler and source-map diagnostics:** `ticktoon/compiler`
@@ -95,17 +80,74 @@ There is no scene lifecycle, page entry convention, or standalone frontend app. 
 | --- | --- |
 | `npx ticktoon init [dir]` | Create or refresh a project; defaults to the current directory. `--open` opens the workbench, and `--template intro` selects the fuller promo scaffold. |
 | `npx ticktoon <project-name>` | Shorthand for `init <project-name>`. |
-| `npx ticktoon workbench [dir]` | Open the project workbench; `--detach` starts it in the background and prints the URL. |
+| `npx ticktoon workbench [dir]` | Open or reuse the Studio showing `dir`; see [Workbench](#workbench). |
+| `npx ticktoon config [--projects-root=<dir>]` | Show or set the parent folder the Studio project picker scans; see [Workbench](#workbench). |
 | `npx ticktoon reload` | Recompile and refresh the active workbench after editing. |
 | `npx ticktoon shot <times...>` | Capture PNGs at the specified times into `.ticktoon/shots/`. |
 | `npx ticktoon sheet [times...]` | Build a contact sheet; common options are `--evenly 5` and `--columns 3`. |
-| `npx ticktoon render` | Render the full film to MP4; use `--out out/film.mp4` to choose the output path. |
+| `npx ticktoon render` | Render the full film to MP4; without `--out` it writes `.ticktoon/exports/<project>-<timestamp>.mp4`, or pass `--out out/film.mp4` to choose the path. |
 | `npx ticktoon compile [dir]` | Run multi-file compilation and resource checks without launching a browser; `--out film.js` writes the bundled result. |
 | `npx ticktoon feedback` | List open annotations; `--json` emits JSON. Use `resolve`, `dismiss`, or `delete <id>` to handle an annotation. |
 | `npx ticktoon close` | Stop the active workbench and close the host browser. |
 | `npm run check` | Run TypeScript type-checking and multi-file compilation inside a project. |
 
-`shot`, `sheet`, `render`, `compile`, and `feedback` accept `--project <dir>`; omit it when running inside the project directory. `shot` / `sheet` / `render` use isolated temporary receiver sessions and do not depend on or close a running Studio. Start `workbench` explicitly when you need interactive review and annotations. Run `npx ticktoon --help` for all options.
+`shot`, `sheet`, `render`, `compile`, and `feedback` accept `--project <dir>`; omit it when running inside the project directory. Run `npx ticktoon --help` for all options.
+
+## Workbench
+
+<p align="center">
+  <a href="https://ticktoon.github.io/ticktoon/homepage/">
+    <img src="https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon_studio.jpg" alt="Ticktoon workbench screenshot" width="100%">
+  </a>
+</p>
+
+<p align="center"><sub>Ticktoon workbench</sub></p>
+
+The browser editor: playback, timeline, annotations, MP4 export. Every project shares one long-lived Studio, and switching projects never closes it.
+
+| Command | Purpose |
+| --- | --- |
+| `npx ticktoon workbench [dir]` | Open the Studio showing `dir`; an existing Studio switches in place, with no second instance and no restart |
+| `npx ticktoon init [dir] --open` | Create or refresh a project, then join the same long-lived Studio: switch to it if one runs, start one if not |
+| `npx ticktoon workbench` | With no active Studio, open an empty one and pick a project in the top bar |
+| `npx ticktoon workbench --no-open` | No window: the page lives in a private throwaway headless Chrome and the URL is printed for the user to open |
+| `npx ticktoon workbench --detach` | Start in the background and print the URL |
+| `npx ticktoon workbench --status` | Probe only, start nothing, print JSON (fields below) |
+| `npx ticktoon reload` | Recompile and refresh the current page |
+| `npx ticktoon close` | Stop the Studio and close the host browser |
+
+### Reuse and refresh
+
+- Reusing with a directory refreshes the page over CDP: a project switch reloads the whole page, the same project rebuilds the film in place and keeps the playback position, so there is no manual reload.
+- Auto-refresh only reaches the Ticktoon-managed Chrome. If the tab is closed or the page is open in your own browser, the command just returns the URL and asks for a manual refresh — it never launches another Chrome.
+- An agent hands over the URL as text and lets you open it yourself: it never opens a host preview panel for you, because you may already have that address in a tab and a panel would just duplicate the view.
+- Switching projects from the top-bar dropdown recompiles in place too, and annotations and assets follow the displayed project.
+
+### Projects and state
+
+| Item | Location / meaning |
+| --- | --- |
+| Folder the picker scans | `npx ticktoon config --projects-root <dir>`; without a setting the current project's parent is used, or the current directory for an empty Studio |
+| Runtime state | `~/.ticktoon/workbench.json`, one global file whose `dir` tracks the displayed project |
+| User config | `~/.ticktoon/config.json` |
+| Port | Stable 3473, incremented when busy |
+| Naming a project on the CLI | `npx ticktoon workbench <dir>` can open any ticktoon project outside the parent folder (such as the bundled playground); the picker gains that project temporarily and the parent setting is unchanged |
+
+`workbench --status` prints:
+
+| Field | Meaning |
+| --- | --- |
+| `active` | Whether a Studio is running |
+| `url` | Page address |
+| `dir` | Displayed project; empty string for an empty Studio with no project |
+| `pid` | Studio process id, for checking whether it is still alive |
+| `headless` | `false` for a Studio the user opened with a window; `true` for an agent-started headless one |
+
+You do not need `workbench` to produce files: `shot` / `sheet` / `render` run in a throwaway headless Chrome (temp profile, closed when done) — no window, and they neither depend on nor close a running Studio.
+
+## Embedding in a host application
+
+Treat Ticktoon as a rendering kernel. Your host app generates project files with its own AI tooling and drives Ticktoon through the CLI (`compile` / `shot` / `render`) or `ticktoon/compiler`; the workbench only handles preview and annotation.
 
 ## License
 

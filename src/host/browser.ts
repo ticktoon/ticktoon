@@ -8,9 +8,9 @@
  * the same `--user-data-dir` to the running instance and exits, silently ignoring
  * the requested debugging port.
  */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { CdpConnection } from './cdp.js';
@@ -19,9 +19,6 @@ export interface BrowserState {
   port: number;
   profileDir: string;
   startedAt: string;
-  /** The one project workbench currently allowed to own the shared page. */
-  activeDir?: string;
-  activePid?: number;
 }
 
 export interface BrowserInfo extends BrowserState {
@@ -96,8 +93,6 @@ export async function readBrowserState(): Promise<BrowserState | null> {
       port: parsed.port,
       profileDir: parsed.profileDir ?? PROFILE_DIR(),
       startedAt: parsed.startedAt ?? '',
-      ...(typeof parsed.activeDir === 'string' ? { activeDir: parsed.activeDir } : {}),
-      ...(typeof parsed.activePid === 'number' ? { activePid: parsed.activePid } : {}),
     };
   } catch {
     return null;
@@ -166,29 +161,6 @@ async function clearBrowserState(): Promise<void> {
   await rm(STATE_FILE(), { force: true });
 }
 
-/** Records the single workbench that owns the shared browser page. */
-export async function setActiveWorkbench(active: { dir: string; pid: number } | null): Promise<void> {
-  const current = await readBrowserState();
-  if (!current) return;
-  if (active) {
-    await writeBrowserState({ ...current, activeDir: active.dir, activePid: active.pid });
-    return;
-  }
-  const next = { ...current };
-  delete next.activeDir;
-  delete next.activePid;
-  await writeBrowserState(next);
-}
-
-/** Clears only the matching active session, so an old process cannot erase a newer one. */
-export async function clearActiveWorkbench(pid?: number, dir?: string): Promise<void> {
-  const current = await readBrowserState();
-  if (!current) return;
-  if (pid !== undefined && current.activePid !== pid) return;
-  if (dir !== undefined && path.resolve(current.activeDir ?? '') !== path.resolve(dir)) return;
-  await setActiveWorkbench(null);
-}
-
 /** Probes the DevTools endpoint; returns null when nothing is listening. */
 export async function probeBrowser(port: number, timeout = 1200): Promise<DevToolsVersion | null> {
   try {
@@ -200,7 +172,7 @@ export async function probeBrowser(port: number, timeout = 1200): Promise<DevToo
   }
 }
 
-function buildArgs(profileDir: string, url: string | undefined): string[] {
+function buildArgs(profileDir: string, url: string | undefined, options: { headless?: boolean } = {}): string[] {
   const args = [
     '--remote-debugging-port=0',
     `--user-data-dir=${profileDir}`,
@@ -219,18 +191,23 @@ function buildArgs(profileDir: string, url: string | undefined): string[] {
     '--enable-features=MediaCodec',
     '--window-size=1440,900',
   ];
+  if (options.headless) {
+    // Headless "new" keeps the real GPU path (WebGL / WebCodecs), so frames
+    // and exports match the headed workbench without a visible window.
+    args.push('--headless=new');
+  }
   if (url) {
     // Open a normal tab: the workbench is a browser product, not a chromeless
     // app window. A normal tab also has the File System Access API available
     // for page-side export.
     args.push(url);
-  } else {
+  } else if (!options.headless) {
     args.push('about:blank');
   }
   return args;
 }
 
-async function waitForPort(profileDir: string, timeout: number): Promise<number> {
+async function waitForPort(profileDir: string, timeout: number, child?: ChildProcess): Promise<number> {
   const portFile = path.join(profileDir, 'DevToolsActivePort');
   const deadline = Date.now() + timeout;
   for (;;) {
@@ -238,6 +215,9 @@ async function waitForPort(profileDir: string, timeout: number): Promise<number>
       const text = await readFile(portFile, 'utf8').catch(() => '');
       const first = text.trim().split(/\r?\n/)[0];
       if (first && /^\d+$/.test(first)) return Number(first);
+    }
+    if (child && child.exitCode !== null) {
+      throw new Error(`Chrome 启动失败并提前退出（退出码 ${child.exitCode}）`);
     }
     if (Date.now() > deadline) {
       throw new Error(`Chrome 启动超时：DevTools 端口在 ${timeout}ms 内未就绪`);
@@ -301,6 +281,149 @@ export async function ensureBrowser(options: EnsureBrowserOptions = {}): Promise
     return { ...state, endpoint: `http://127.0.0.1:${port}`, reused: false, version: info.Browser ?? '' };
   } finally {
     await releaseLock();
+  }
+}
+
+export interface EphemeralBrowser {
+  info: BrowserInfo;
+  /** Closes the browser and removes its throwaway profile directory. Idempotent. */
+  close(): Promise<void>;
+}
+
+function killTree(pid: number): void {
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    return;
+  }
+  try {
+    // On POSIX the headless child is a process-group leader; -pid kills the tree.
+    process.kill(-pid, 'SIGKILL');
+  } catch {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
+/**
+ * Starts a throwaway headless Chrome with its own profile directory and
+ * DevTools port, for one batch session (shot / sheet / render). It never
+ * reads or writes browser.json and never touches the shared workbench window.
+ *
+ * The caller owns the returned browser and must call `close()` (HostSession
+ * does this in its own `close()`); a crash path still kills the process tree
+ * from a synchronous `exit` hook, leaving only the temp dir behind.
+ */
+export async function launchHeadlessBrowser(startupTimeout = 30000): Promise<EphemeralBrowser> {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'ticktoon-headless-'));
+  let child: ChildProcess | null = null;
+  let port: number | null = null;
+  let closed = false;
+
+  function onExit(): void {
+    if (closed || !child?.pid) return;
+    closed = true;
+    if (processAlive(child.pid)) killTree(child.pid);
+  }
+
+  const close = async (): Promise<void> => {
+    if (closed) return;
+    closed = true;
+    process.off('exit', onExit);
+
+    // Graceful shutdown through CDP so Chrome releases its profile lock.
+    if (port !== null) {
+      const info = await probeBrowser(port, 800);
+      if (info?.webSocketDebuggerUrl) {
+        const connection = await CdpConnection.open(info.webSocketDebuggerUrl, 3000).catch(() => null);
+        if (connection) {
+          await connection.send('Browser.close', {}, 3000).catch(() => undefined);
+          connection.close();
+        }
+      }
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        if (!(await probeBrowser(port, 300))) break;
+        await sleep(100);
+      }
+    }
+
+    const pid = child?.pid;
+    if (pid && processAlive(pid)) {
+      killTree(pid);
+      for (let attempt = 0; attempt < 30 && processAlive(pid); attempt += 1) await sleep(100);
+    }
+
+    // Windows keeps profile files locked for a moment after the browser exits.
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      try {
+        await rm(dir, { recursive: true, force: true });
+        break;
+      } catch {
+        await sleep(150);
+      }
+    }
+  };
+
+  try {
+    const executable = findChrome();
+    child = spawn(executable, buildArgs(dir, undefined, { headless: true }), {
+      stdio: 'ignore',
+      windowsHide: true,
+      ...(process.platform === 'win32' ? {} : { detached: true }),
+    });
+    process.once('exit', onExit);
+    port = await waitForPort(dir, startupTimeout, child);
+    const info = await probeBrowser(port, 5000);
+    if (!info) throw new Error(`无头 Chrome 已在 ${port} 上启动，但 DevTools 端点不可达`);
+    return {
+      info: {
+        port,
+        profileDir: dir,
+        startedAt: new Date().toISOString(),
+        endpoint: `http://127.0.0.1:${port}`,
+        reused: false,
+        version: info.Browser ?? '',
+      },
+      close,
+    };
+  } catch (error) {
+    await close().catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * Closes a headless browser recorded in workbench state and removes its
+ * throwaway profile. Needed when the owning workbench was terminated without
+ * running its own cleanup (for example TerminateProcess on Windows, which
+ * skips JS exit handlers).
+ */
+export async function closeDetachedHeadlessBrowser(port: number, profileDir?: string): Promise<void> {
+  if (Number.isInteger(port) && port > 0) {
+    const info = await probeBrowser(port, 800);
+    if (info?.webSocketDebuggerUrl) {
+      const connection = await CdpConnection.open(info.webSocketDebuggerUrl, 3000).catch(() => null);
+      if (connection) {
+        await connection.send('Browser.close', {}, 3000).catch(() => undefined);
+        connection.close();
+      }
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        if (!(await probeBrowser(port, 300))) break;
+        await sleep(100);
+      }
+    }
+  }
+  if (profileDir && path.basename(profileDir).startsWith('ticktoon-headless-')) {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      try {
+        await rm(profileDir, { recursive: true, force: true });
+        break;
+      } catch {
+        await sleep(150);
+      }
+    }
   }
 }
 

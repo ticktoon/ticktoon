@@ -25,16 +25,35 @@ import {
   readAnnotations,
   updateAnnotation,
 } from './annotations.js';
+import { listProjects } from './project.js';
+
+/** The film payload returned by `getFilm`, including the current project label. */
+export interface ServedFilm {
+  film?: unknown;
+  error?: string;
+  name?: string;
+  dir?: string;
+}
 
 export interface HostServerOptions {
   /** Directory holding `code-page.html` and its bundle, usually the package's `dist`. */
   staticRoot?: string;
-  /** Project assets directory served at `/assets/*`. */
+  /** Initial project assets directory served at `/assets/*`; mutable via `POST /project`. */
   assetRoot?: string;
-  /** Project root used to read and write `.ticktoon` annotations. */
+  /** Initial project root used to read/write `.ticktoon` annotations; mutable. */
   projectRoot?: string;
-  /** Produces the film the page should render; called on each `/film` request. */
-  getFilm?: (baseUrl: string) => Promise<{ film?: unknown; error?: string }>;
+  /** Parent folder whose child projects are listed by `GET /projects`. */
+  projectsRoot?: string;
+  /** Produces the film for a project; called on each `/film` request. */
+  getFilm?: (baseUrl: string, projectDir: string) => Promise<ServedFilm>;
+  /** Called after a successful `POST /project` so the host can persist the switch. */
+  onSwitchProject?: (projectDir: string) => Promise<void>;
+  /**
+   * Preferred loopback port (workbench only). Tries this port, then increments
+   * on EADDRINUSE up to 20 attempts; falls back to an ephemeral port if all are
+   * taken. Batch commands omit this and keep using an ephemeral port.
+   */
+  preferredPort?: number;
 }
 
 export interface HostReceiver {
@@ -129,7 +148,12 @@ function isLoopbackHost(value: string | undefined): boolean {
 }
 
 export async function startFrameReceiver(options: HostServerOptions = {}): Promise<HostReceiver> {
-  const { staticRoot, assetRoot, projectRoot, getFilm } = options;
+  const { staticRoot, getFilm, onSwitchProject, preferredPort } = options;
+  // The Studio is long-lived and can switch projects in place. These move
+  // together on POST /project; assetRoot is always <projectRoot>/assets.
+  let projectRoot = options.projectRoot;
+  let assetRoot = options.assetRoot;
+  let projectsRoot = options.projectsRoot;
   const pendingFrames = new Map<string, PendingEntry>();
   const pendingFiles = new Map<string, FileEntry>();
   let baseUrl = '';
@@ -211,8 +235,31 @@ export async function startFrameReceiver(options: HostServerOptions = {}): Promi
               send(response, 404, 'this session serves no film', 'text/plain; charset=utf-8');
               return;
             }
-            const payload = await getFilm(baseUrl);
+            // An empty Studio is up but no project is selected yet. Return a
+            // normal 200 with a machine-readable hint so the page can show a
+            // "choose a project" state instead of a compile/diagnostic error.
+            if (!projectRoot) {
+              send(response, 200, JSON.stringify({ needProject: true }), 'application/json; charset=utf-8');
+              return;
+            }
+            const payload = await getFilm(baseUrl, projectRoot);
             send(response, payload.error ? 500 : 200, JSON.stringify(payload), 'application/json; charset=utf-8');
+            return;
+          }
+
+          if (url.pathname === '/projects') {
+            if (!projectsRoot) {
+              send(response, 404, 'this session serves no project list');
+              return;
+            }
+            const projects = await listProjects(projectsRoot);
+            // A CLI-opened project may sit outside the picker root. Keep it in
+            // the list so the top bar still names what is actually displayed.
+            const shown = projectRoot;
+            if (shown && !projects.some((item) => path.resolve(item.dir) === path.resolve(shown))) {
+              projects.push({ dir: shown, name: path.basename(shown) });
+            }
+            send(response, 200, JSON.stringify({ root: projectsRoot, current: projectRoot ?? null, projects }), 'application/json; charset=utf-8');
             return;
           }
 
@@ -268,6 +315,61 @@ export async function startFrameReceiver(options: HostServerOptions = {}): Promi
           await serveFile(response, file, method);
         } catch (error) {
           send(response, 500, error instanceof Error ? error.message : String(error));
+        }
+      })();
+      return;
+    }
+
+    if (request.method === 'POST' && url.pathname === '/project') {
+      // `projectRoot` may be absent: an empty Studio is started with only a
+      // projectsRoot, and its first project selection arrives through here.
+      if (!projectsRoot) {
+        send(response, 404, 'this session cannot switch projects');
+        return;
+      }
+      void (async () => {
+        try {
+          const payload = await readJsonBody(request, 64 * 1024) as Record<string, unknown>;
+          const requested = typeof payload.dir === 'string' ? path.resolve(payload.dir) : '';
+          if (!requested) throw new Error('缺少目标项目目录 dir');
+          // A directory the user named on the command line may sit outside the
+          // configured parent; projectsRoot only bounds the Studio's own picker.
+          const fromCli = payload.fromCli === true;
+          // The caller may refresh the configured parent on each switch, so a
+          // config change takes effect without restarting the Studio.
+          const configuredRoot = typeof payload.projectsRoot === 'string' && payload.projectsRoot.trim()
+            ? path.resolve(payload.projectsRoot)
+            : projectsRoot;
+          if (!configuredRoot) throw new Error('未设置项目父目录');
+          const root = path.resolve(configuredRoot);
+          if (!fromCli && requested !== root && !requested.startsWith(root + path.sep)) {
+            throw new Error('目标项目不在项目父目录内');
+          }
+          try {
+            if (!(await stat(path.join(requested, 'ticktoon.json'))).isFile()) throw new Error('not a project');
+          } catch {
+            throw new Error(`目标目录不是 ticktoon 项目：${requested}`);
+          }
+          const previous = projectRoot;
+          projectRoot = requested;
+          assetRoot = path.join(requested, 'assets');
+          // Keep the user's configured picker root: switching to a project that
+          // lives elsewhere must not shrink the dropdown to that folder.
+          if (!fromCli) projectsRoot = root;
+          try {
+            await onSwitchProject?.(requested);
+          } catch (error) {
+            // Roll back so a failed persistence cannot desync page and state.
+            projectRoot = previous;
+            assetRoot = previous ? path.join(previous, 'assets') : undefined;
+            throw error;
+          }
+          send(response, 200, JSON.stringify({ ok: true, dir: requested }), 'application/json; charset=utf-8');
+        } catch (error) {
+          send(response, 400, JSON.stringify({
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          }), 'application/json; charset=utf-8');
         }
       })();
       return;
@@ -372,17 +474,46 @@ export async function startFrameReceiver(options: HostServerOptions = {}): Promi
   });
 
   await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      server.removeListener('error', reject);
-      const address = server.address();
-      if (!address || typeof address === 'string') {
-        reject(new Error('无法为回传分配本地端口'));
-        return;
-      }
-      baseUrl = `http://127.0.0.1:${address.port}`;
-      resolve();
-    });
+    // A workbench asks for a stable port so its URL survives restarts and can
+    // be discovered by probing; on EADDRINUSE we step forward a few ports.
+    // Batch commands pass no preferredPort and keep the old ephemeral binding.
+    const firstPort = Number.isInteger(preferredPort) ? (preferredPort as number) : 0;
+    const attempts = firstPort > 0 ? 20 : 1;
+    let tried = 0;
+
+    const listenOn = (port: number): void => {
+      const onError = (error: NodeJS.ErrnoException): void => {
+        server.removeListener('listening', onListening);
+        if (error.code === 'EADDRINUSE' && firstPort > 0 && tried + 1 < attempts) {
+          tried += 1;
+          listenOn(firstPort + tried);
+          return;
+        }
+        // Exhausted the preferred range: fall back to an ephemeral port rather
+        // than failing a workbench start over a busy port.
+        if (error.code === 'EADDRINUSE' && firstPort > 0) {
+          tried = attempts;
+          listenOn(0);
+          return;
+        }
+        reject(error);
+      };
+      const onListening = (): void => {
+        server.removeListener('error', onError);
+        const address = server.address();
+        if (!address || typeof address === 'string') {
+          reject(new Error('无法为回传分配本地端口'));
+          return;
+        }
+        baseUrl = `http://127.0.0.1:${address.port}`;
+        resolve();
+      };
+      server.once('error', onError);
+      server.once('listening', onListening);
+      server.listen(port, '127.0.0.1');
+    };
+
+    listenOn(firstPort);
   });
 
   function arm<T>(map: Map<string, PendingEntry>, name: string, timeout: number, make: (entry: PendingEntry) => PendingEntry): Promise<T> {

@@ -63,7 +63,8 @@
       #top .spacer {
         flex: 1;
       }
-      #locale {
+      #locale,
+      #reload {
         flex: none;
         padding: 3px 8px;
         border: 1px solid rgba(255, 255, 255, 0.16);
@@ -73,10 +74,34 @@
         font: inherit;
         cursor: pointer;
       }
-      #locale:hover {
+      #locale:hover,
+      #reload:hover {
         color: #E9F1F7;
         background: rgba(255, 255, 255, 0.07);
         border-color: rgba(255, 255, 255, 0.3);
+      }
+      #reload:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      #project-select {
+        flex: none;
+        max-width: 220px;
+        padding: 3px 6px;
+        border: 1px solid #2A3B4A;
+        border-radius: 4px;
+        background: #131F2A;
+        color: #E9F1F7;
+        font: inherit;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      #project-select:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      #project-select:empty {
+        display: none;
       }
       #status {
         color: #93A5B4;
@@ -578,9 +603,11 @@
     <div id="main">
       <div id="top">
         <strong>Ticktoon Studio</strong>
+        <select id="project-select" data-i18n-aria-label="aria.projectSelect" aria-label="Project"></select>
         <span id="status" data-i18n="status.loadingFilm">Loading film…</span>
         <span id="error"></span>
         <span class="spacer"></span>
+        <button id="reload" type="button" data-i18n="action.reload" title="Reload film">Reload</button>
         <button id="locale" type="button" aria-label="Switch language">中文</button>
       </div>
       <div id="mount"><canvas id="annotation-ink" data-i18n-aria-label="aria.annotationCanvas" aria-label="Annotation canvas"></canvas></div>

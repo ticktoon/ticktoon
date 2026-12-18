@@ -4,13 +4,20 @@
  *
  * `latest` must keep pointing at 2.x: a plain `npm install ticktoon` has to
  * stay on the stable engine, because 3.0 is a breaking rewrite. So nothing here
- * moves `latest` unless the version is a final 3.x *and* the caller asked for it
- * with --stable. A 3.x prerelease, and a 3.x final by default, go to `next`,
- * which `npm install ticktoon@next` picks up and `npm install ticktoon` ignores.
+ * moves `latest` unless the version is a final 3.x *and* the caller asked for
+ * it with --stable.
+ *
+ * A final number is the artifact users end up with, so it is only published
+ * once a human has verified it. Builds to try out carry a prerelease suffix and
+ * go to `next`, which `npm install ticktoon@next` picks up and
+ * `npm install ticktoon` ignores:
  *
  *   npm run release                 # 3.0.0-beta.1 → next
  *   npm run release -- --dry-run    # print and pack, publish nothing
- *   npm run release -- --stable     # 3.0.0 final → latest
+ *   npm run release -- --stable     # 3.0.0 final → latest, after verification
+ *
+ * `npm publish` cannot overwrite a version, so a final number that went out
+ * unverified can only be skipped (a later 3.0.4), never corrected.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -31,8 +38,20 @@ const dryRun = flags.has('--dry-run');
 
 let tag = 'latest';
 if (prerelease) tag = 'next';
-else if (major >= 3) tag = stable ? 'latest' : 'next';
-else if (stable) {
+else if (major >= 3) {
+  if (!stable && !dryRun) {
+    // A final number is one-way: publishing it hands users a build nobody has
+    // verified yet, and npm refuses to overwrite it afterwards.
+    console.error(
+      `release: ${version} is a final version, and a final version only goes out once it is verified.\n` +
+        `  verify first:  set "version": "${version}-next.0" in package.json, then npm run release   (-> next)\n` +
+        `  then publish:  set it back to "${version}", then npm run release -- --stable              (-> latest)\n` +
+        '  (use --dry-run to inspect the tarball without publishing)',
+    );
+    process.exit(1);
+  }
+  tag = 'latest';
+} else if (stable) {
   console.error(`release: --stable is meaningless for ${version}; 2.x is already the default`);
   process.exit(1);
 }
@@ -45,9 +64,6 @@ try {
 }
 
 console.log(`release: ${pkg.name}@${version} -> --tag ${tag}`);
-if (tag === 'next' && !prerelease) {
-  console.log('release: a final 3.x goes to next by default; pass --stable to make it the default version');
-}
 
 execFileSync(`npm publish --tag ${tag}${dryRun ? ' --dry-run' : ''}`, {
   stdio: 'inherit',

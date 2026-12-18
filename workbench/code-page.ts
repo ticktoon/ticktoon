@@ -21,6 +21,10 @@ import { filmMayUseThree, loadThree } from './three-loader.js';
 const mount = document.getElementById('mount') as HTMLDivElement;
 const statusLabel = document.getElementById('status') as HTMLSpanElement;
 const errorLabel = document.getElementById('error') as HTMLSpanElement;
+const projectSelect = document.getElementById('project-select') as HTMLSelectElement;
+/** Served project folder name; used to name exports after the project. */
+let projectName = '';
+const reloadButton = document.getElementById('reload') as HTMLButtonElement;
 const localeButton = document.getElementById('locale') as HTMLButtonElement;
 const diagnosticsLabel = document.getElementById('diagnostics') as HTMLPreElement;
 const playButton = document.getElementById('play') as HTMLButtonElement;
@@ -68,6 +72,8 @@ type Vars = Record<string, string | number>;
 
 const en = {
   'status.loadingFilm': 'Loading film…',
+  'status.chooseProject': 'Choose a project to start',
+  'status.noProjects': 'No projects found — set a parent folder with npx ticktoon config --projects-root, or create one with npx ticktoon init',
   'status.initializing': 'Loading assets and initializing…',
   'status.compileFailed': 'Compile failed',
   'status.startFailed': 'Start failed',
@@ -75,7 +81,12 @@ const en = {
   'status.compileFailedKeep': 'Compile failed; keeping last frame',
   'status.updateFailedKeep': 'Update failed; keeping last frame',
   'error.seeDiagnostics': 'See diagnostics',
+  'error.serverGone': 'Studio server disconnected — run npx ticktoon workbench . again and open its new URL.',
   'error.audioPlayback': 'Audio playback failed: {message}',
+  'aria.projectSelect': 'Select project',
+  'project.choose': 'Choose a project…',
+  'project.switching': 'Switching project…',
+  'project.switchFailed': 'Could not switch project: {message}',
   'aria.annotationCanvas': 'Annotation canvas',
   'controls.prevFrame': '−1 frame',
   'controls.nextFrame': '+1 frame',
@@ -83,6 +94,8 @@ const en = {
   'action.annotate': 'Annotate changes',
   'action.saveFrame': 'Save frame',
   'action.export': 'Export MP4',
+  'action.reload': 'Reload',
+  'status.reloading': 'Recompiling…',
   'tab.overview': 'Overview',
   'tab.audio': 'Audio',
   'tab.cues': 'Captions',
@@ -145,6 +158,8 @@ type MessageKey = keyof typeof en;
 
 const zh: Record<MessageKey, string> = {
   'status.loadingFilm': '读取 film…',
+  'status.chooseProject': '请选择项目开始',
+  'status.noProjects': '未找到项目：先用 npx ticktoon config --projects-root 设置父目录，或用 npx ticktoon init 新建项目',
   'status.initializing': '加载资源并初始化…',
   'status.compileFailed': '编译失败',
   'status.startFailed': '启动失败',
@@ -152,7 +167,12 @@ const zh: Record<MessageKey, string> = {
   'status.compileFailedKeep': '编译失败，保留上一帧',
   'status.updateFailedKeep': '更新失败，保留上一帧',
   'error.seeDiagnostics': '见诊断',
+  'error.serverGone': '工作台服务已断开，请重新运行 npx ticktoon workbench . 并打开新地址',
   'error.audioPlayback': '音频播放失败：{message}',
+  'aria.projectSelect': '选择项目',
+  'project.choose': '选择项目…',
+  'project.switching': '切换项目中…',
+  'project.switchFailed': '切换项目失败：{message}',
   'aria.annotationCanvas': '圈注画布',
   'controls.prevFrame': '−1 帧',
   'controls.nextFrame': '+1 帧',
@@ -160,6 +180,8 @@ const zh: Record<MessageKey, string> = {
   'action.annotate': '圈注修改点',
   'action.saveFrame': '保存当前帧',
   'action.export': '导出 MP4',
+  'action.reload': '重新加载',
+  'status.reloading': '重新编译中…',
   'tab.overview': '概览',
   'tab.audio': '音频',
   'tab.cues': '字幕',
@@ -292,6 +314,8 @@ interface SaveFilePicker {
 interface ReadyState {
   ok: boolean;
   error?: string;
+  /** Studio opened with no project: show the picker prompt instead of a film. */
+  needProject?: boolean;
   width?: number;
   height?: number;
   fps?: number;
@@ -312,6 +336,21 @@ const host = window as HostWindow;
 interface FilmPayload {
   film?: unknown;
   error?: string;
+  name?: string;
+  dir?: string;
+  /** No project chosen yet (empty Studio). */
+  needProject?: boolean;
+}
+
+interface ProjectEntry {
+  name: string;
+  dir: string;
+}
+
+interface ProjectsPayload {
+  root: string;
+  current: string | null;
+  projects: ProjectEntry[];
 }
 
 interface Instance {
@@ -334,6 +373,8 @@ let playing = false;
 let raf = 0;
 let playAnchor = 0;
 let loadGeneration = 0;
+let projectCount = 0;
+let emptyStudio = false;
 let pagehideBound = false;
 let exporting = false;
 type ExportPhase = 'idle' | 'preparing' | 'progress' | 'success' | 'error';
@@ -434,6 +475,8 @@ function setLocale(next: Locale): void {
   renderAnnotations();
   updateUi();
   renderExportLabel();
+  // The picker option (and the empty-state placeholder) is built in JS.
+  void loadProjects();
 }
 
 function setPlaying(value: boolean): void {
@@ -1008,9 +1051,29 @@ async function seekTo(time: number): Promise<void> {
 }
 
 function showActionError(error: unknown): void {
-  const message = error instanceof Error ? error.message : String(error);
+  const raw = error instanceof Error ? error.message : String(error);
+  const offline = /failed to fetch|fetch failed|load failed|networkerror|network request failed|err_connection_refused/i.test(raw);
+  const message = offline ? t('error.serverGone') : raw;
   errorLabel.textContent = message;
   errorLabel.title = message;
+}
+
+/** Local time stamp for export names, e.g. `20261218-125847`. */
+function exportStamp(): string {
+  const now = new Date();
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+}
+
+/**
+ * Suggested export name: `<project>-<timestamp>.mp4`. The project name keeps
+ * exports from different projects apart in one download folder, and the stamp
+ * keeps repeated exports from silently overwriting each other. Falls back to
+ * `film-<timestamp>.mp4` before a project is served (empty Studio).
+ */
+function exportFileName(): string {
+  const base = projectName.replace(/[\\/:*?"<>|]/g, '-').trim();
+  return `${base || 'film'}-${exportStamp()}.mp4`;
 }
 
 function downloadBlob(blob: Blob, name: string): void {
@@ -1109,6 +1172,24 @@ async function exportCurrent(): Promise<void> {
   if (exporting || annotating || !host.__ticktoonExport) return;
   exporting = true;
   setControlsEnabled(player !== null);
+
+  // Ask for the destination before rendering. `showSaveFilePicker` needs the
+  // click's user activation, and the user may cancel: rendering first would
+  // spend a whole encode on a file that never gets written.
+  const fileName = exportFileName();
+  const picker = savePicker();
+  let handle: { createWritable(): Promise<WritableFile> } | null = null;
+  if (picker) {
+    try {
+      handle = await picker({ suggestedName: fileName, types: fileTypes('video/mp4', '.mp4') });
+    } catch (error) {
+      exporting = false;
+      setControlsEnabled(player !== null);
+      if (!(error instanceof DOMException && error.name === 'AbortError')) showActionError(error);
+      return;
+    }
+  }
+
   exportPhase = 'preparing';
   exportProgress = 0;
   renderExportLabel();
@@ -1134,9 +1215,9 @@ async function exportCurrent(): Promise<void> {
   releaseLock(token);
 
   try {
-    const picker = savePicker();
-    if (picker) {
-      const handle = await picker({ suggestedName: 'film.mp4', types: fileTypes('video/mp4', '.mp4') });
+    // The name was fixed before the picker opened, so the handle and the
+    // fallback download agree.
+    if (handle) {
       await saveStream(stream, handle);
     } else {
       const chunks: Uint8Array[] = [];
@@ -1146,7 +1227,7 @@ async function exportCurrent(): Promise<void> {
         if (next.done) break;
         if (next.value) chunks.push(next.value);
       }
-      downloadBlob(new Blob(chunks as BlobPart[], { type: 'video/mp4' }), 'film.mp4');
+      downloadBlob(new Blob(chunks as BlobPart[], { type: 'video/mp4' }), fileName);
     }
     exportPhase = 'success';
     renderExportLabel();
@@ -1196,6 +1277,60 @@ function bindPagehide(): void {
   }, { once: true });
 }
 
+/** Populates the project picker from the Studio's project list. */
+async function loadProjects(): Promise<void> {
+  try {
+    const response = await fetch('/projects', { cache: 'no-store' });
+    if (!response.ok) return;
+    const payload = await response.json() as ProjectsPayload;
+    projectCount = payload.projects.length;
+    const options = payload.projects.map((project) => {
+      const option = document.createElement('option');
+      option.value = project.dir;
+      option.textContent = project.name;
+      return option;
+    });
+    // With no project selected, show a placeholder so nothing looks active;
+    // picking an option triggers POST /project and loads that film.
+    if (!payload.current) {
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = t('project.choose');
+      placeholder.disabled = true;
+      placeholder.selected = true;
+      options.unshift(placeholder);
+    }
+    projectSelect.replaceChildren(...options);
+    if (payload.current) projectSelect.value = payload.current;
+    projectSelect.disabled = payload.projects.length === 0;
+  } catch {
+    // Keep the picker hidden if the project list endpoint is unavailable.
+  }
+}
+
+/** Switches the long-lived Studio to another project, then reloads the film. */
+async function switchProject(dir: string): Promise<void> {
+  projectSelect.disabled = true;
+  setStatus('project.switching');
+  try {
+    const response = await fetch('/project', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ dir }),
+    });
+    const body = await response.json().catch(() => ({}) as { ok?: boolean; error?: string });
+    if (!response.ok || !body.ok) throw new Error(body.error ?? `HTTP ${response.status}`);
+    await loadFilm(false);
+  } catch (error) {
+    showActionError(error instanceof Error
+      ? t('project.switchFailed', { message: error.message })
+      : t('project.switchFailed', { message: String(error) }));
+    await loadProjects().catch(() => undefined);
+  } finally {
+    projectSelect.disabled = false;
+  }
+}
+
 /**
  * Compiles a fresh player in the page and swaps it in only after it is ready.
  * A compile or validation error leaves the current player, frame and playback
@@ -1205,6 +1340,33 @@ async function loadFilm(preserveTime: boolean): Promise<ReadyState> {
   const generation = ++loadGeneration;
   const response = await fetch('/film?t=' + Date.now(), { cache: 'no-store' });
   const payload = (await response.json()) as FilmPayload;
+  // Empty Studio: no project selected yet. Show the picker prompt, leave
+  // controls off, and do not route this through the diagnostics path.
+  if (payload.needProject) {
+    emptyStudio = true;
+    projectName = '';
+    setStatus(projectCount === 0 ? 'status.noProjects' : 'status.chooseProject');
+    errorLabel.textContent = '';
+    errorLabel.title = '';
+    setControlsEnabled(false);
+    reloadButton.disabled = true;
+    host.__ticktoonReady = { ok: false, needProject: true };
+    return { ok: false, needProject: true };
+  }
+  if (emptyStudio) {
+    emptyStudio = false;
+    reloadButton.disabled = false;
+  }
+  // Keep the picker in sync with the film the server is actually serving. The
+  // server injects `dir` on every payload, including compile errors.
+  projectName = payload.name ?? '';
+  if (payload.dir) {
+    const option = Array.from(projectSelect.options).find((item) => item.value === payload.dir);
+    if (option) projectSelect.value = payload.dir;
+    else projectSelect.title = payload.name ?? '';
+  } else if (payload.name) {
+    projectSelect.title = payload.name;
+  }
   if (payload.error || !payload.film) {
     return reportFailure(payload.error ?? `/film 返回 HTTP ${response.status}`, 'status.compileFailed');
   }
@@ -1326,7 +1488,7 @@ async function updateFilm(): Promise<ReadyState> {
     cancelAnnotation();
     pause();
     const ready = await loadFilm(true);
-    if (!ready.ok) {
+    if (!ready.ok && !ready.needProject) {
       reportFailure(
         ready.error ?? t('status.compileFailed'),
         hadFrame ? 'status.compileFailedKeep' : 'status.startFailed',
@@ -1340,10 +1502,22 @@ async function updateFilm(): Promise<ReadyState> {
   }
 }
 
+async function reloadFromButton(): Promise<void> {
+  if (reloadButton.disabled) return;
+  reloadButton.disabled = true;
+  setStatus('status.reloading');
+  try {
+    await updateFilm();
+  } finally {
+    reloadButton.disabled = false;
+  }
+}
+
 async function boot(): Promise<void> {
+  await loadProjects();
   try {
     const ready = await loadFilm(false);
-    if (!ready.ok) reportFailure(ready.error ?? t('status.startFailed'), 'status.startFailed');
+    if (!ready.ok && !ready.needProject) reportFailure(ready.error ?? t('status.startFailed'), 'status.startFailed');
   } catch (error) {
     reportFailure(error, 'status.startFailed');
   }
@@ -1369,8 +1543,15 @@ saveFrameButton.addEventListener('click', () => {
 exportButton.addEventListener('click', () => {
   void exportCurrent();
 });
+reloadButton.addEventListener('click', () => {
+  void reloadFromButton();
+});
 localeButton.addEventListener('click', () => {
   setLocale(locale === 'zh' ? 'en' : 'zh');
+});
+projectSelect.addEventListener('change', () => {
+  const dir = projectSelect.value;
+  if (dir) void switchProject(dir);
 });
 seekInput.addEventListener('input', () => {
   pause();

@@ -2,7 +2,7 @@
 
 **读者：** 所有想了解 Ticktoon 的人。本页只是导航，按角色选择下面的入口：
 
-- 写影片（人或 AI agent）→ 项目初始化生成的 `AGENTS.md`，这是唯一的创作契约。
+- 写影片（人或 AI agent）→ [`AGENTS.md`](AGENTS.md)，这是唯一的创作契约，随引擎发布；项目里的 `README.md` 指向它。
 - 集成引擎到自有应用 → [引擎使用](engine.zh-CN.md) / [English](engine.md)。
 - 理解引擎实现、参与维护 → [设计与实现](internals.zh-CN.md) / [English](internals.md)。
 - 评估 3.0 或从 2.x 升级 → [3.0 更新说明](release-3.0.zh-CN.md) / [English](release-3.0.md)。

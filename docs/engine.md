@@ -2,7 +2,7 @@
 
 **English** | [简体中文](engine.zh-CN.md)
 
-**Audience:** developers integrating Ticktoon into their own browser app, or needing the Player / export / compiler API. If you only author a film through the CLI, read the generated `AGENTS.md`; its source is [`templates/shared/AGENTS.md`](../templates/shared/AGENTS.md) and it is the canonical agent-facing authoring guide. This guide focuses on embedding and host integration; you do not need it for normal film authoring.
+**Audience:** developers integrating Ticktoon into their own browser app, or needing the Player / export / compiler API. If you only author a film through the CLI, read [`AGENTS.md`](AGENTS.md) — the authoring contract ships with the engine, and every project's `README.md` points at it. This guide focuses on embedding and host integration; you do not need it for normal film authoring.
 
 This is the Ticktoon 3.0 usage guide. Protocol fields are authoritative in [`dist/protocol.d.ts`](../dist/protocol.d.ts); implementation and cache details are in [Internals](internals.md); version changes are in the [3.0 release notes](release-3.0.md).
 
@@ -37,7 +37,7 @@ my-film/
   scripts/voice.mjs
   scripts/edge-tts.mjs
   tsconfig.json
-  AGENTS.md
+  README.md
 ```
 
 ```bash
@@ -51,11 +51,11 @@ npm run voice -- --write
 ```
 
 - No bundler, dev server, hand-written page, or page contract.
-- `init [dir]` defaults to the current directory; a non-empty directory that is not a Ticktoon project is rejected. Add `--open` to start a detached workbench and open the editor after initialization. Templates live under `templates/`: `shared/` holds AGENTS/config/scripts, while `starter/` (default) and `intro/` provide film overlays. Cinematic cases live under `showcases/` and are not init templates.
+- `init [dir]` defaults to the current directory; a non-empty directory that is not a Ticktoon project is rejected. Add `--open` to start a detached workbench and open the editor after initialization. Templates live under `templates/`: `shared/` holds the project README, config and scripts, while `starter/` (default) and `intro/` provide film overlays. Cinematic cases live under `showcases/` and are not init templates.
 - The workbench opens in a normal browser tab and provides playback, pause, frame step, seek, and an overview / audio / captions / annotations sidebar. There is no file watcher: run `npx ticktoon reload` after edits, or let `shot` / `render` recompile automatically.
 - The page can save the current frame and export MP4 directly; CLI `shot` / `render` remain the agent and automation interface.
-- Shots default to `<project>/.ticktoon/shots`; CLI exports default to `<project>/.ticktoon/exports`. Use `sheet --evenly 5` to sample the film duration automatically, or pass explicit times.
-- `npx ticktoon init` on an existing project refreshes generated files such as `ticktoon.resources.d.ts` without overwriting authored film/config files.
+- Shots default to `<project>/.ticktoon/shots`; CLI exports default to `<project>/.ticktoon/exports`. Use `sheet --evenly 5` to split the duration into 5 equal slices and sample the midpoint of each (fade-in and fade-out frames never take a cell), or pass explicit times.
+- `npx ticktoon init` on an existing project refreshes generated files such as `ticktoon.resources.d.ts` without overwriting authored film/config files. `README.md` is generated too, but it is calibrated by every compile rather than only by `init`, so it always matches the engine that is installed; upgrading is `npm i -D ticktoon@<version>` and then any command. A project scaffolded by an earlier version still has the old in-project `AGENTS.md`; the first compile moves it to `.ticktoon/AGENTS.legacy.md` instead of deleting it.
 - Only one project workbench is active at a time; opening another project stops the previous editor service. `shot` / `sheet` / `render` use isolated temporary receiver sessions and dedicated targets; they neither depend on nor close a running workbench. Run `workbench [dir]` in the foreground or with `--detach` when interactive review is needed. `close` stops the active workbench and browser and clears stale state. `feedback` is file-only. Commands resolve an explicit `--project`, then the current directory, then the active workbench. Inside an installed project, `npx ticktoon` uses the project-local 3.x dependency.
 - `narration.txt` holds one caption per line. `npm run voice -- --write` uses the built-in Node Edge TTS client (only the `ws` transport dependency) to synthesize `assets/audio/narration/` and replace narration audio plus cues in `timeline.json`. Edge returns real word boundaries; characters inside each word are distributed evenly. The `intro` template ships a narration track; the minimal `starter` template leaves audio empty, so voice generation is optional.
 
@@ -123,7 +123,7 @@ Authoring projects are TypeScript-only:
 - `*.d.ts` is for declarations and is not bundled;
 - `.js/.mjs/.mts/.cjs` sources or imports are rejected with a rename fix.
 
-Projects use `film.ts` plus `scenes/scene1.ts`, `scene2.ts`, and so on. The compiler bundles them into one film with the same `ctx` / `api` / `audio`; scenes are plain draw functions, not runtime scene objects, local clocks, or lifecycle owners. Use an ordinary shared module only when multiple scenes actually reuse it. See [`templates/shared/AGENTS.md`](../templates/shared/AGENTS.md) for the full authoring contract.
+Projects use `film.ts` plus `scenes/scene1.ts`, `scene2.ts`, and so on. The compiler bundles them into one film with the same `ctx` / `api` / `audio`; scenes are plain draw functions, not runtime scene objects, local clocks, or lifecycle owners. Use an ordinary shared module only when multiple scenes actually reuse it. See [`AGENTS.md`](AGENTS.md) for the full authoring contract.
 
 ### Randomness
 
