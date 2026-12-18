@@ -10,16 +10,26 @@
 | 目的 | 命令 |
 | --- | --- |
 | 类型与合成编译检查 | `npm run check`（`tsc --noEmit` + 多文件编译，不启动浏览器） |
+| 只编译、不截图 | `npx ticktoon compile`（合成编译 + 资源检查；`--out film.js` 输出合成结果，供 CI 或上层应用接入） |
 | 刷新工作台 | `npx ticktoon reload`（改完代码后主动刷新；shot/render 也会重新编译） |
-| 全局联系表 | `npx ticktoon sheet --evenly 5 --columns 3` → 按片长均匀取 5 帧，输出一张 jpg |
-| 细节截图 | `npx ticktoon shot 0.5 3 7.5` → `.ticktoon/shots/*.png` |
-| 出片 | `npx ticktoon render --out out/film.mp4`（仅用户明确要求导出 MP4 时；默认由用户在工作台点导出按钮） |
+| 全局联系表 | `npx ticktoon sheet --evenly 5 --columns 3` → 把片长等分 5 段、取每段中点，输出一张 jpg |
+| 细节截图 | `npx ticktoon shot 0.5 3 7.5` → `.ticktoon/shots/*.png`（用户点名要某个时间点的全尺寸画面时才用） |
+| 出片 | `npx ticktoon render`（仅用户明确要求导出 MP4 时；默认由用户在工作台点导出按钮）。不带 `--out` 时落到 `.ticktoon/exports/<项目名>-<时间戳>.mp4` |
 | 生成旁白/字幕 | `npm run voice -- --write`（读 `narration.txt`） |
-| 读圈注 | `npx ticktoon feedback --json` |
+| 读圈注 | `npx ticktoon feedback --json`；改完用 `feedback resolve <id>`，决定不改用 `dismiss <id>`，确认要删才用 `delete <id>` |
 | 打开工作台 | `npx ticktoon workbench`（本地弹窗）；agent/宿主面板用 `npx ticktoon workbench . --no-open`（不弹窗口，输出 URL） |
+| 刷新项目脚手架 | `npx ticktoon init`（幂等：只补缺失文件、刷新 `ticktoon.resources.d.ts`；`--force` 会连 `film.ts` 一起重置，已有作品时不要用） |
 | 关闭工作台 | `npx ticktoon close`（仅在用户明确要求或排障时） |
 
-**每轮视觉修改后，先运行 `npx ticktoon sheet --evenly 5 --columns 3`，再用 Read 查看整张联系表。** 先检查全片构图、文字溢出、场景衔接和字幕位置；只有发现具体问题时，才对相应时间点运行 `shot` 看细节。不要一开始就逐帧 `shot`。需要指定时间时也可以用 `npx ticktoon sheet 0 2 4 6 8 --columns 3`。
+### 视觉自检
+
+每轮视觉修改只出一张联系表：看图、改、出预览。不要拿全尺寸帧逐张来回核对。
+
+1. 运行 `npx ticktoon sheet --evenly 5 --columns 3`，用 Read 看整张图。构图、节奏、场景衔接、字幕位置都在这一层判断，480px 宽的格子够用。要指定时间点时传时间：`npx ticktoon sheet 0 2 4 6 8 --columns 3`。
+2. 按图上看到的问题直接改。一轮先定一个「基准帧」，把调色盘和版式敲死，再抽查其他时间点；纯数值调整（字号、坐标、透明度）不必每改一次就出图。
+3. 改完运行 `npx ticktoon reload`，把预览交给用户（交付规则见「工作台使用边界」）。下一轮再从第 1 步开始。
+
+### 命令运行环境
 
 - 命令默认在项目根目录执行；从父目录运行时，给 `shot` / `sheet` / `render` / `feedback` 加 `--project <目录>`。
 - `shot` / `sheet` / `render` 每次在一次性无头 Chrome（`--headless=new`、临时 profile，命令结束即关闭并删除）中运行：不弹窗口，不占用共享宿主浏览器，不依赖也不会关闭正在运行的 Studio。
@@ -54,7 +64,7 @@
 
 ### 工作台使用边界
 
-- 默认交付 Studio 预览而不是直接出 MP4：每轮自检（`sheet` / `shot`）后按上面的工作台规则把预览交给用户，由用户在工作台查看、圈注并自行点击导出按钮导出。只有用户明确要求导出 MP4 时，才运行 `npx ticktoon render --out out/film.mp4`。
+- 默认交付 Studio 预览而不是直接出 MP4：每轮自检（出一张 `sheet`）后按上面的工作台规则把预览交给用户，由用户在工作台查看、圈注并自行点击导出按钮导出。只有用户明确要求导出 MP4 时，才运行 `npx ticktoon render`；默认产物在 `.ticktoon/exports/`，用户指定了文件名才加 `--out`。
 - 提供预览或圈注前，先运行 `npx ticktoon workbench --status`；若 `url` 显示的不是当前项目，用 `npx ticktoon workbench .` 原地切换。`active=false` 时用宿主托管的后台任务运行 `npx ticktoon workbench . --no-open`（绑定固定端口 3473、占用顺延），把打印的 URL 文本交给用户，不代开面板；不要把存活寄托在 `--detach` 上。
 - 地址以 `--status` 或命令输出为准；工作台用固定端口 3473，重启后通常不变（被占用会顺延）。
 - **导出后不要执行 `npx ticktoon close`，也不要主动停止后台工作台**；只有用户明确要求关闭或排查故障时才关闭。
@@ -81,7 +91,7 @@
 | `narration.txt` | 旁白源文本，一行一句 | 供 `npm run voice` 生成音频和 cues |
 | `timeline.json` | 最终音频事件与字幕 cues | 项目启动时加载；`src` 使用项目相对路径 |
 | `scripts/` | voice / edge-tts 等项目便捷脚本 | 由 npm scripts 或 Node 直接运行，不参与影片打包 |
-| `out/` | 可选的导出目录 | 只作为 `render --out out/film.mp4` 的输出位置 |
+| `out/` | 可选的导出目录 | 只是 `render --out out/film.mp4` 的输出位置；不指定 `--out` 时产物在 `.ticktoon/exports/` |
 | `.ticktoon/` | 截图、圈注、日志等运行产物 | 工具自动生成；不要手写 annotations 或把它当源码 |
 
 `ticktoon.json` 的 `resources` 示例：
@@ -104,7 +114,7 @@ GLB 是例外：把文件放进 `assets/glb/`，然后直接调用 `api.model('a
 1. 运行 `npx ticktoon feedback --json`，读未处理的 items；
 2. 用 Read 打开每条的 `snapshotPath` 图片，结合 `time` / `frame` / `text` 定位问题；
 3. 修改 `film.ts` 或对应的 `scenes/*.ts`；
-4. 处理完后运行 `npx ticktoon feedback resolve <id>`。
+4. 处理完后运行 `npx ticktoon feedback resolve <id>`；判断为不需要改动的用 `dismiss <id>`，只有用户明确要求删除才用 `delete <id>`。
 
 不要删除 `.ticktoon/annotations.json`，也不要把已解决圈注当成未处理。默认查询只返回 `open` 条目。
 
