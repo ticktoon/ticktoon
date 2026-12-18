@@ -29,13 +29,11 @@
 
 ## Quick start
 
-Node 22+ and Chrome are required. No external FFmpeg, bundler, or dev server is needed.
+Node 22+ and Chrome are required. Tell the agent:
 
-```bash
-npx ticktoon init my-film --open
-```
+> Run `npx ticktoon init my-film`. Make a 10-second vertical video about [topic].
 
-One command creates the project, installs dependencies, and opens the workbench. Replace `my-film` with `.` to initialize the current empty directory.
+The agent installs Ticktoon → creates the `my-film` project → writes the visuals → compiles and self-checks the frames → opens the preview workbench for you to review and export.
 
 ## Why Ticktoon
 
@@ -57,11 +55,6 @@ my-film/
 ```
 
 There is no scene lifecycle, page entry convention, or standalone frontend app. File organization, imports, and transitions are handled by ordinary TypeScript; the runtime always remains one absolute timeline.
-
-## How to use
-
-* **Agent platforms:** First tell the agent, “Run `npx ticktoon init my-film --open` for me,” then give your request directly: “Use Ticktoon to make xxx.” The agent writes `film.ts` against the `AGENTS.md` contract, self-reviews and revises in the workbench, and you approve and export.
-* **Integrating into a host application:** Treat Ticktoon as a rendering kernel. Your host app generates project files with its own AI tooling and drives Ticktoon through the CLI (`compile` / `shot` / `render`) or `ticktoon/compiler`; the workbench only handles preview and annotation.
 
 ## How it differs
 
@@ -151,6 +144,10 @@ The browser editor: playback, timeline, annotations, MP4 export. Every project s
 | `headless` | `false` for a Studio the user opened with a window; `true` for an agent-started headless one |
 
 You do not need `workbench` to produce files: `shot` / `sheet` / `render` run in a throwaway headless Chrome (temp profile, closed when done) — no window, and they neither depend on nor close a running Studio.
+
+## Embedding in a host application
+
+Treat Ticktoon as a rendering kernel. Your host app generates project files with its own AI tooling and drives Ticktoon through the CLI (`compile` / `shot` / `render`) or `ticktoon/compiler`; the workbench only handles preview and annotation.
 
 ## License
 

@@ -102,7 +102,7 @@ export interface ExportResult {
 }
 
 export interface ExportVideoOptions {
-  /** Destination file. Defaults to `<project>/.ticktoon/exports/film-<timestamp>.mp4`, or `<cwd>` without a project. */
+  /** Destination file. Defaults to `<project>/.ticktoon/exports/<project name>-<timestamp>.mp4`, or `<cwd>` without a project. */
   path?: string;
   onProgress?: (progress: number, phase: ExportPhase) => void;
   pollInterval?: number;

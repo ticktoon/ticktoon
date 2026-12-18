@@ -29,13 +29,11 @@
 
 ## 快速开始
 
-需要 **Node 22+** 和 **Chrome**。无需外部 FFmpeg、bundler 或开发服务器。
+需要 Node 22+ 和 Chrome。对 Agent 说：
 
-```bash
-npx ticktoon init my-film --open
-```
+> 执行 `npx ticktoon init my-film`。制作一个关于「主题」的 10 秒竖版视频。
 
-一条命令完成项目创建、依赖安装并打开工作台。把 `my-film` 换成 `.`，可在当前空目录初始化。
+Agent 会自动安装 Ticktoon → 创建 `my-film` 项目 → 编写画面 → 编译与画面自检 → 打开预览工作台，交给你验收和导出。
 
 ## 为什么是 Ticktoon
 
@@ -57,11 +55,6 @@ my-film/
 ```
 
 没有 scene 生命周期、页面入口约定或独立前端工程。文件组织、import 和转场由普通 TypeScript 代码负责，运行时始终是一条绝对时间线。
-
-## 如何使用
-
-* **Agent 平台：** 先对 Agent 说“帮我执行 `npx ticktoon init my-film --open`”，然后直接提需求：“用 Ticktoon 制作 xxx”。Agent 按 `AGENTS.md` 契约写 `film.ts`，在工作台自查、改稿，人负责验收和导出。
-* **上层应用接入：** 把 Ticktoon 当渲染内核。上层应用用自己的 AI 工具生成项目文件，通过 CLI（`compile` / `shot` / `render`）或 `ticktoon/compiler` 驱动，工作台只承担预览和圈注。
 
 ## 与其他工具的区别
 
@@ -151,6 +144,10 @@ my-film/
 | `headless` | `false` 是用户手动开的有窗口 Studio；`true` 是 agent 起的无头工作台 |
 
 不用 `workbench` 也能出图：`shot` / `sheet` / `render` 在一次性无头 Chrome（临时 profile，用完即关）中运行，不弹窗口，也不依赖、不会关闭正在运行的 Studio。
+
+## 上层应用接入
+
+把 Ticktoon 当渲染内核。上层应用用自己的 AI 工具生成项目文件，通过 CLI（`compile` / `shot` / `render`）或 `ticktoon/compiler` 驱动，工作台只承担预览和圈注。
 
 ## 许可证
 
