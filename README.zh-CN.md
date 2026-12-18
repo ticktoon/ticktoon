@@ -27,14 +27,6 @@
 
 <br>
 
-<p align="center">
-  <a href="https://ticktoon.github.io/ticktoon/homepage/">
-    <img src="https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon_studio.jpg" alt="Ticktoon 工作台截图" width="100%">
-  </a>
-</p>
-
-<p align="center"><sub>Ticktoon 工作台</sub></p>
-
 ## 快速开始
 
 需要 **Node 22+** 和 **Chrome**。无需外部 FFmpeg、bundler 或开发服务器。
@@ -68,8 +60,8 @@ my-film/
 
 ## 如何使用
 
-* **手动创作：** 编辑 `film.ts` 和 `scenes/`，运行 `npx ticktoon reload`，即可在工作台预览、圈注并导出 MP4。
-* **Agent 平台：** 先对 Agent 说“帮我执行 `npx ticktoon init my-film --open`”，然后直接提需求：“用 Ticktoon 制作 xxx”。
+* **Agent 平台：** 先对 Agent 说“帮我执行 `npx ticktoon init my-film --open`”，然后直接提需求：“用 Ticktoon 制作 xxx”。Agent 按 `AGENTS.md` 契约写 `film.ts`，在工作台自查、改稿，人负责验收和导出。
+* **上层应用接入：** 把 Ticktoon 当渲染内核。上层应用用自己的 AI 工具生成项目文件，通过 CLI（`compile` / `shot` / `render`）或 `ticktoon/compiler` 驱动，工作台只承担预览和圈注。
 
 ## 与其他工具的区别
 
@@ -95,17 +87,68 @@ my-film/
 | --- | --- |
 | `npx ticktoon init [dir]` | 创建或刷新项目；省略 `dir` 时使用当前目录。`--open` 打开工作台，`--template intro` 使用更完整的宣传片骨架。 |
 | `npx ticktoon <项目名>` | `init <项目名>` 的简写。 |
-| `npx ticktoon workbench [dir]` | 打开项目工作台；`--detach` 在后台启动并返回 URL。 |
+| `npx ticktoon workbench [dir]` | 打开或复用 Studio 并显示 `dir`；详见[工作台](#工作台)。 |
+| `npx ticktoon config [--projects-root=<目录>]` | 查看或设置 Studio 项目下拉框扫描的父目录；详见[工作台](#工作台)。 |
 | `npx ticktoon reload` | 重新编译并刷新当前工作台；修改代码后使用。 |
 | `npx ticktoon shot <时间...>` | 截取指定时间的 PNG，写入 `.ticktoon/shots/`。 |
 | `npx ticktoon sheet [时间...]` | 生成联系表；常用参数为 `--evenly 5` 和 `--columns 3`。 |
-| `npx ticktoon render` | 渲染整片并导出 MP4；用 `--out out/film.mp4` 指定输出路径。 |
+| `npx ticktoon render` | 渲染整片并导出 MP4；不带 `--out` 时写入 `.ticktoon/exports/<项目名>-<时间戳>.mp4`，也可用 `--out out/film.mp4` 指定路径。 |
 | `npx ticktoon compile [dir]` | 执行多文件合成编译与资源检查，不启动浏览器；`--out film.js` 可输出合成结果。 |
 | `npx ticktoon feedback` | 列出未处理圈注；`--json` 输出 JSON。`resolve` / `dismiss` / `delete <id>` 处理指定圈注。 |
 | `npx ticktoon close` | 停止当前工作台并关闭宿主浏览器。 |
 | `npm run check` | 在项目内执行 TypeScript 类型检查和多文件编译。 |
 
-`shot`、`sheet`、`render`、`compile` 和 `feedback` 可用 `--project <dir>` 指定项目；在项目目录内运行时可以省略。`shot` / `sheet` / `render` 使用独立临时会话，不依赖也不会关闭正在运行的 Studio；需要交互审片和圈注时显式启动 `workbench`。完整参数可运行 `npx ticktoon --help` 查看。
+`shot`、`sheet`、`render`、`compile` 和 `feedback` 可用 `--project <dir>` 指定项目；在项目目录内运行时可以省略。完整参数可运行 `npx ticktoon --help` 查看。
+
+## 工作台
+
+浏览器里的编辑器：播放、时间轴、圈注、导出 MP4。所有项目共用同一个常驻 Studio，切换项目不会关闭它。
+
+<p align="center">
+  <a href="https://ticktoon.github.io/ticktoon/homepage/">
+    <img src="https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon_studio.jpg" alt="Ticktoon 工作台截图" width="100%">
+  </a>
+</p>
+
+<p align="center"><sub>Ticktoon 工作台</sub></p>
+
+| 命令 | 用途 |
+| --- | --- |
+| `npx ticktoon workbench [dir]` | 打开 Studio 并显示 `dir`；已有 Studio 则原地切换，不另起、不重启 |
+| `npx ticktoon init [dir] --open` | 创建或刷新项目后接入同一个常驻 Studio：已有 Studio 就切过去，没有才启一个 |
+| `npx ticktoon workbench` | 没有活跃 Studio 时先开空 Studio，在顶栏下拉框选项目 |
+| `npx ticktoon workbench --no-open` | 不弹窗口，页面放在私有的一次性无头 Chrome，输出 URL 供宿主面板或浏览器打开 |
+| `npx ticktoon workbench --detach` | 后台启动并返回 URL |
+| `npx ticktoon workbench --status` | 只探测、不启动，输出 JSON（字段见下） |
+| `npx ticktoon reload` | 重新编译并刷新当前页面 |
+| `npx ticktoon close` | 停止工作台并关闭宿主浏览器 |
+
+### 复用与刷新
+
+- 带目录复用时通过 CDP 刷新页面：切项目整页重载，同项目就地重建影片并保留播放位置，不用手动点刷新。
+- 自动刷新只对 Ticktoon 受管 Chrome 生效。标签页已关闭、或页面在你自己的浏览器打开时，命令只返回 URL 并提示手动刷新，不会另开 Chrome。
+- 顶栏下拉框切换项目同样原地重编译，圈注与资源跟随当前显示的项目。
+
+### 项目来源与状态
+
+| 项 | 位置 / 说明 |
+| --- | --- |
+| 下拉框扫描的父目录 | `npx ticktoon config --projects-root <目录>`；未设置时取当前项目父目录，空 Studio 无项目时取当前目录 |
+| 运行时状态 | `~/.ticktoon/workbench.json`，全局单份，`dir` 记录当前显示的项目 |
+| 用户配置 | `~/.ticktoon/config.json` |
+| 端口 | 固定 3473，占用则顺延 |
+| 命令行显式指定 | `npx ticktoon workbench <目录>` 可以打开父目录之外的任意 ticktoon 项目（例如仓库自带的 playground）；此时下拉框会临时补上当前项目，父目录设置不变 |
+
+`workbench --status` 的 JSON：
+
+| 字段 | 含义 |
+| --- | --- |
+| `active` | 是否已有活跃 Studio |
+| `url` | 页面地址 |
+| `dir` | 当前显示的项目；空 Studio 未选项目时为空串 |
+| `headless` | `false` 是用户手动开的有窗口 Studio；`true` 是 agent 起的无头工作台 |
+
+不用 `workbench` 也能出图：`shot` / `sheet` / `render` 在一次性无头 Chrome（临时 profile，用完即关）中运行，不弹窗口，也不依赖、不会关闭正在运行的 Studio。
 
 ## 许可证
 

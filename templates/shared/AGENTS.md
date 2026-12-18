@@ -13,27 +13,51 @@
 | 刷新工作台 | `npx ticktoon reload`（改完代码后主动刷新；shot/render 也会重新编译） |
 | 全局联系表 | `npx ticktoon sheet --evenly 5 --columns 3` → 按片长均匀取 5 帧，输出一张 jpg |
 | 细节截图 | `npx ticktoon shot 0.5 3 7.5` → `.ticktoon/shots/*.png` |
-| 出片 | `npx ticktoon render --out out/film.mp4` |
+| 出片 | `npx ticktoon render --out out/film.mp4`（仅用户明确要求导出 MP4 时；默认由用户在工作台点导出按钮） |
 | 生成旁白/字幕 | `npm run voice -- --write`（读 `narration.txt`） |
 | 读圈注 | `npx ticktoon feedback --json` |
-| 打开工作台 | `npx ticktoon workbench`（前台）或 `--detach`（后台） |
+| 打开工作台 | `npx ticktoon workbench`（本地弹窗）；agent/宿主面板用 `npx ticktoon workbench . --no-open`（不弹窗口，输出 URL） |
 | 关闭工作台 | `npx ticktoon close`（仅在用户明确要求或排障时） |
 
 **每轮视觉修改后，先运行 `npx ticktoon sheet --evenly 5 --columns 3`，再用 Read 查看整张联系表。** 先检查全片构图、文字溢出、场景衔接和字幕位置；只有发现具体问题时，才对相应时间点运行 `shot` 看细节。不要一开始就逐帧 `shot`。需要指定时间时也可以用 `npx ticktoon sheet 0 2 4 6 8 --columns 3`。
 
 - 命令默认在项目根目录执行；从父目录运行时，给 `shot` / `sheet` / `render` / `feedback` 加 `--project <目录>`。
-- `shot` / `sheet` / `render` 使用一次性 receiver 和独立临时标签页，不依赖、也不会关闭正在运行的 Studio；命令结束后清理临时会话。
-- 需要人工播放、预览和圈注时，显式运行 `npx ticktoon workbench` 或 `--detach`。不要因为一次截图或导出就创建常驻 Studio。
+- `shot` / `sheet` / `render` 每次在一次性无头 Chrome（`--headless=new`、临时 profile，命令结束即关闭并删除）中运行：不弹窗口，不占用共享宿主浏览器，不依赖也不会关闭正在运行的 Studio。
 - `feedback` 只读写 `.ticktoon/` 中的圈注和截图索引，不需要浏览器。
 - 没有文件 watcher。改完代码后，给人看就运行 `npx ticktoon reload`；继续运行 `shot` / `render` 会重新编译。
 
-### 工作台保持常驻
+### 工作台（Studio）
 
-- Agent 平台或需要跨任务保留工作台时，优先运行 `npx ticktoon workbench --detach`，避免前台进程随单次 Agent 任务结束被平台回收。
-- 工作台是用户播放、seek 和圈注的审片入口，应跨命令保留。`render` / `shot` / `sheet` 只结束本次 CLI 调用，不要求关闭工作台或浏览器。
-- **导出 MP4 后不要运行 `npx ticktoon close`，也不要主动停止后台 workbench。** 导出完成不等于审片结束；保留页面，用户才能继续圈注和要求修改。
-- 只有用户明确要求关闭或正在排查浏览器故障时，才执行 `npx ticktoon close`。不要把重新打开工作台当成导出后的固定步骤。
-- 如果工作台或浏览器已经退出，需要人工审片时重新运行 `npx ticktoon workbench`；`shot` / `sheet` 的临时会话不会替用户恢复常驻 Studio。
+| 方面 | 规则 |
+| --- | --- |
+| 进程模型 | 单个常驻 Studio 服务所有项目。任何 `workbench` 调用都复用它并原地切到目标项目，不另起、不关闭旧服务。 |
+| 浏览器 | 默认复用共享有头 Chrome 并弹窗；`--no-open` 改用私有的一次性无头 Chrome，不弹窗口，输出 URL 供宿主预览面板或浏览器打开。 |
+| 复用刷新 | 带目录复用走与 `reload` 相同的 CDP 通道：切项目整页重载新项目，同项目就地重建影片并保留播放位置，无需用户手动点刷新。 |
+| 刷新边界 | 自动刷新只覆盖 Ticktoon 受管 Chrome。标签页关闭或页面在别的浏览器打开时，只返回 URL 并提示手动刷新，**绝不新开 Chrome**。 |
+| 项目切换 | 也可用 Studio 顶栏下拉框切换，圈注和素材随之切换。 |
+| 省略目录 | `workbench` 不带目录时：没有活跃 Studio 先打开空 Studio，由用户在页面下拉框选项目；已有 Studio 只复用、保持当前项目不变。 |
+| 项目列表来源 | 扫描 `npx ticktoon config --projects-root <目录>` 配置的父目录。未配置则取当前项目父目录，空 Studio 无项目时取当前目录。 |
+| 命令行显式项目 | `npx ticktoon workbench <目录>` 可打开父目录之外的任意 ticktoon 项目（如仓库内的 `playground/demo`）；此时下拉框临时补上该项，父目录设置不变。页面下拉框切换仍只限父目录内。 |
+| 端口 | 固定 3473，占用则顺延。 |
+
+`workbench --status` 只探测、不启动，输出 JSON：
+
+| 字段 | 含义 |
+| --- | --- |
+| `active` | 是否已有活跃 Studio |
+| `url` | 页面地址 |
+| `dir` | 当前显示的项目；空 Studio 未选项目时为空串 |
+| `headless` | `false` 是用户手动开的有窗口 Studio；`true` 是 agent 起的无头工作台 |
+
+`headless` 决定怎么交付：`false` 只把 `url` 文本返回用户、不开侧边栏；`true` 沿用同一地址与侧边栏、不再起第二个；`active=false` 才需要开侧边栏。
+
+### 工作台使用边界
+
+- 默认交付 Studio 预览而不是直接出 MP4：每轮自检（`sheet` / `shot`）后按上面的工作台规则把预览交给用户，由用户在工作台查看、圈注并自行点击导出按钮导出。只有用户明确要求导出 MP4 时，才运行 `npx ticktoon render --out out/film.mp4`。
+- 提供预览或圈注前，先运行 `npx ticktoon workbench --status`，按上表 `headless` 字段决定交付方式；若 `url` 显示的不是当前项目，用 `npx ticktoon workbench .` 原地切换。`active=false` 时用宿主托管的后台任务运行 `npx ticktoon workbench . --no-open` 开侧边栏，不要把存活寄托在 `--detach` 上。
+- 地址以 `--status` 或命令输出为准；工作台用固定端口 3473，重启后通常不变（被占用会顺延）。
+- **导出后不要执行 `npx ticktoon close`，也不要主动停止后台工作台**；只有用户明确要求关闭或排查故障时才关闭。
+- 服务停止后，页面上的导出、圈注等操作会提示断开，应重启工作台并把新地址交给用户。
 
 ## 项目结构与素材位置
 
