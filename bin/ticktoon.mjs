@@ -340,7 +340,11 @@ async function runWorkbench(dir, options, label) {
 async function detachWorkbench(dir, options = {}) {
   const existing = await readWorkbenchState();
   if (existing) {
-    if (dir && path.resolve(existing.dir) !== path.resolve(dir)) {
+    // An empty Studio has no project yet (`dir` is the empty string, which
+    // path.resolve() would read as the current directory), so it always takes
+    // the switch branch instead of looking like "already showing this one".
+    const showing = existing.dir ? path.resolve(existing.dir) : null;
+    if (dir && showing !== path.resolve(dir)) {
       const projectsRoot = await resolveProjectsRoot(dir);
       await switchStudioProject(existing.url, dir, projectsRoot);
       const state = await readWorkbenchFile();
