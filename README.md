@@ -117,7 +117,7 @@ The browser editor: playback, timeline, annotations, MP4 export. Every project s
 | `npx ticktoon workbench [dir]` | Open the Studio showing `dir`; an existing Studio switches in place, with no second instance and no restart |
 | `npx ticktoon init [dir] --open` | Create or refresh a project, then join the same long-lived Studio: switch to it if one runs, start one if not |
 | `npx ticktoon workbench` | With no active Studio, open an empty one and pick a project in the top bar |
-| `npx ticktoon workbench --no-open` | No window: the page lives in a private throwaway headless Chrome and the URL is printed for a host panel or browser |
+| `npx ticktoon workbench --no-open` | No window: the page lives in a private throwaway headless Chrome and the URL is printed for the user to open |
 | `npx ticktoon workbench --detach` | Start in the background and print the URL |
 | `npx ticktoon workbench --status` | Probe only, start nothing, print JSON (fields below) |
 | `npx ticktoon reload` | Recompile and refresh the current page |
@@ -127,6 +127,7 @@ The browser editor: playback, timeline, annotations, MP4 export. Every project s
 
 - Reusing with a directory refreshes the page over CDP: a project switch reloads the whole page, the same project rebuilds the film in place and keeps the playback position, so there is no manual reload.
 - Auto-refresh only reaches the Ticktoon-managed Chrome. If the tab is closed or the page is open in your own browser, the command just returns the URL and asks for a manual refresh — it never launches another Chrome.
+- An agent hands over the URL as text and lets you open it yourself: it never opens a host preview panel for you, because you may already have that address in a tab and a panel would just duplicate the view.
 - Switching projects from the top-bar dropdown recompiles in place too, and annotations and assets follow the displayed project.
 
 ### Projects and state

@@ -117,7 +117,7 @@ my-film/
 | `npx ticktoon workbench [dir]` | 打开 Studio 并显示 `dir`；已有 Studio 则原地切换，不另起、不重启 |
 | `npx ticktoon init [dir] --open` | 创建或刷新项目后接入同一个常驻 Studio：已有 Studio 就切过去，没有才启一个 |
 | `npx ticktoon workbench` | 没有活跃 Studio 时先开空 Studio，在顶栏下拉框选项目 |
-| `npx ticktoon workbench --no-open` | 不弹窗口，页面放在私有的一次性无头 Chrome，输出 URL 供宿主面板或浏览器打开 |
+| `npx ticktoon workbench --no-open` | 不弹窗口，页面放在私有的一次性无头 Chrome，只打印 URL 交给用户自己打开 |
 | `npx ticktoon workbench --detach` | 后台启动并返回 URL |
 | `npx ticktoon workbench --status` | 只探测、不启动，输出 JSON（字段见下） |
 | `npx ticktoon reload` | 重新编译并刷新当前页面 |
@@ -127,6 +127,7 @@ my-film/
 
 - 带目录复用时通过 CDP 刷新页面：切项目整页重载，同项目就地重建影片并保留播放位置，不用手动点刷新。
 - 自动刷新只对 Ticktoon 受管 Chrome 生效。标签页已关闭、或页面在你自己的浏览器打开时，命令只返回 URL 并提示手动刷新，不会另开 Chrome。
+- Agent 只把 URL 文本交给你、由你自己打开：它不替你开宿主预览面板，因为你可能已经有这个地址的标签页，面板只会多出一块重复视图。
 - 顶栏下拉框切换项目同样原地重编译，圈注与资源跟随当前显示的项目。
 
 ### 项目来源与状态

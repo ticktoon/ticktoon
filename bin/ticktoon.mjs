@@ -95,7 +95,7 @@ function printUsage() {
     '',
     '  <项目名>               新建独立项目文件夹并初始化（init <项目名> 的简写）',
     '  init [目录] [--force] [--open] [--template=starter|intro]  初始化/刷新；--open 打开编辑器',
-    '  workbench [目录] [--detach] [--no-open] [--status]  打开编辑器；可不带目录，先开工作台再从页面下拉框选项目；单个常驻 studio 服务多个项目，带目录复用时会原地切项目并尝试刷新受管 Chrome 页面（找不到标签页则返回 URL 提示手动刷新，不新开 Chrome）；--no-open 不弹窗口（供 agent/宿主预览用）；--detach 后台启动并返回 URL；--status 只探测工作台状态并输出 JSON，不启动',
+    '  workbench [目录] [--detach] [--no-open] [--status]  打开编辑器；可不带目录，先开工作台再从页面下拉框选项目；单个常驻 studio 服务多个项目，带目录复用时会原地切项目并尝试刷新受管 Chrome 页面（找不到标签页则返回 URL 提示手动刷新，不新开 Chrome）；--no-open 不弹窗口、只打印 URL（交给用户自己打开）；--detach 后台启动并返回 URL；--status 只探测工作台状态并输出 JSON，不启动',
     '  config [--projects-root=<目录>]  查看/设置 studio 项目下拉框扫描的父目录；传空值清除',
     '  reload                 重新编译并刷新当前工作台页面（仅附加受管 Chrome，找不到标签页则提示手动刷新）',
     '  compile [目录]         多文件合成编译与资源检查，不启动浏览器（--out 输出 JS）',
@@ -315,7 +315,7 @@ async function runWorkbench(dir, options, label) {
   await writeWorkbenchState(state);
   process.stdout.write(`${label}已打开  ${session.url}\n`);
   if (headless) {
-    process.stdout.write('  无头模式：未弹出浏览器窗口；请在宿主预览或浏览器中打开上面的地址\n');
+    process.stdout.write('  无头模式：未弹出浏览器窗口；请自行在浏览器中打开上面的地址\n');
   }
   if (session.awaitingProject) {
     process.stdout.write('  尚未选择项目：请在页面顶栏下拉框中选择一个项目\n');
