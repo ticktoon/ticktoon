@@ -54,7 +54,7 @@ npm run voice -- --write
 - `init [dir]` 默认初始化当前目录；非空且不是 Ticktoon 项目的目录会被拒绝。加 `--open` 会在初始化后后台启动 workbench 并打开编辑器。模板位于 `templates/`：`shared/` 存放 AGENTS、配置和脚本，`starter/`（默认）与 `intro/` 提供影片覆盖层；电影感案例放在 `showcases/`，不属于 init 模板。
 - 工作台在宿主浏览器的普通标签页中打开，负责播放、暂停、逐帧、seek，以及概览 / 音频 / 字幕 / 圈注侧栏。没有文件 watcher；改完代码运行 `npx ticktoon reload`，或让 `shot` / `render` 自动重新编译。
 - 页面内可以直接保存当前帧、导出 MP4；命令行 `shot` / `render` 仍然用于 Agent 和自动化。
-- 截图默认写到 `<项目根>/.ticktoon/shots`，命令行导出默认写到 `<项目根>/.ticktoon/exports`。`sheet --evenly 5` 可按片长自动取 5 帧，也可以显式传入时间点。
+- 截图默认写到 `<项目根>/.ticktoon/shots`，命令行导出默认写到 `<项目根>/.ticktoon/exports`。`sheet --evenly 5` 会把片长等分 5 段、取每段中点（首尾的淡入淡出帧不会占格子），需要具体时间点时显式传入。
 - 对已有项目执行 `npx ticktoon init` 会刷新 `ticktoon.resources.d.ts` 等生成物，但不会覆盖已编写的 film/config。
 - 同一时刻只有一个 active 项目工作台；打开另一个项目会停止旧编辑器服务。`shot` / `sheet` / `render` 使用独立临时 receiver 和专属标签页，不依赖也不会关闭正在运行的 workbench。需要交互审片时显式运行 `workbench [dir]`（前台）或 `--detach`；`close` 停止当前 workbench 和浏览器，并清理失效状态。`feedback` 只读写圈注文件。命令依次使用显式 `--project`、当前目录项目、当前 active workbench。进入已安装依赖的项目后，`npx ticktoon` 会优先使用项目本地的 3.x。
 - `narration.txt` 一行一句旁白/字幕。`npm run voice -- --write` 用内置的 Node Edge TTS 客户端（仅依赖 `ws`）生成 `assets/audio/narration/`，并替换 `timeline.json` 里的旁白和 cues。Edge 返回真实词边界，词内字符均分。`intro` 模板自带旁白；精简的 `starter` 模板音频为空，是否生成旁白由项目决定。

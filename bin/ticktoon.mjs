@@ -78,11 +78,16 @@ function parseTimes(positional) {
   return times;
 }
 
+/**
+ * `--evenly N` 把片长等分成 N 段，取每段中点。
+ *
+ * 不取端点：带淡入淡出的片子，0s 和末帧恒为黑帧，联系表会有 2 格纯属浪费。
+ * 中点采样让每格都落在自己负责的那一段的中心，需要端点时直接传时间点。
+ */
 function evenlyTimes(config, count) {
   if (!Number.isInteger(count) || count < 1) throw new Error('--evenly 需要一个正整数，例如 --evenly=5');
-  const last = Math.max(0, config.duration - 1 / config.fps);
-  if (count === 1) return [0];
-  return Array.from({ length: count }, (_, index) => Number((last * index / (count - 1)).toFixed(3)));
+  const step = config.duration / count;
+  return Array.from({ length: count }, (_, index) => Number(((index + 0.5) * step).toFixed(3)));
 }
 
 function formatBytes(bytes) {
@@ -100,7 +105,7 @@ function printUsage() {
     '  reload                 重新编译并刷新当前工作台页面（仅附加受管 Chrome，找不到标签页则提示手动刷新）',
     '  compile [目录]         多文件合成编译与资源检查，不启动浏览器（--out 输出 JS）',
     '  shot   <时间...>       截若干帧为 PNG，输出到 .ticktoon/shots',
-    '  sheet  [时间...]       联系表；--evenly=5 按片长均匀取帧，--columns=3',
+    '  sheet  [时间...]       联系表；--evenly=5 按片长等分取每段中点帧，--columns=3',
     '  render [--out=a.mp4]   渲染整片并写 MP4',
     '  feedback [--json]      列出未处理圈注；resolve/dismiss/delete <id>',
     '  close                  停止当前 workbench 并关闭宿主浏览器，同时清理失效状态',
