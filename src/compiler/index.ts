@@ -1,4 +1,4 @@
-import { build, transformSync } from 'esbuild';
+import { build, stop, transformSync } from 'esbuild';
 import { parse } from 'acorn';
 import globals from 'globals';
 import { createRequire } from 'node:module';
@@ -170,7 +170,7 @@ export async function compileFilm(files: readonly FilmSourceFile[], options: Com
   }
 
   try {
-    const result = await build({
+    const result = await withEsbuildService(() => build({
       absWorkingDir: process.cwd(),
       entryPoints: [entry],
       outfile: 'ticktoon-film.js',
@@ -212,7 +212,7 @@ export async function compileFilm(files: readonly FilmSourceFile[], options: Com
           });
         },
       }],
-    });
+    }));
 
     const js = result.outputFiles.find((file) => file.path.endsWith('.js'));
     const map = result.outputFiles.find((file) => file.path.endsWith('.map'));
@@ -259,6 +259,32 @@ interface StrippedSource {
   code: string;
   map: TraceMap | null;
   error?: { message: string; line?: number; column?: number };
+  /** The esbuild process failed, so the file itself was never checked. */
+  toolchain?: boolean;
+}
+
+/**
+ * The esbuild child process can be killed from outside (the OS, antivirus, a
+ * temp cleanup). The JS API keeps the dead channel, so every later call fails
+ * with the same message and a long-lived Studio stays broken until restart.
+ * `stop()` drops that channel; the retry then spawns a fresh service.
+ */
+const SERVICE_FAILURE = /service (?:was stopped|is no longer running)/i;
+
+function isServiceFailure(error: unknown): boolean {
+  const failures = (error as { errors?: unknown }).errors;
+  if (Array.isArray(failures) && failures.length > 0) return false;
+  return SERVICE_FAILURE.test(errorMessage(error));
+}
+
+async function withEsbuildService<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (!isServiceFailure(error)) throw error;
+    await stop().catch(() => undefined);
+    return await run();
+  }
 }
 
 /**
@@ -271,26 +297,40 @@ interface StrippedSource {
  * source map carries each diagnostic back to the authored line.
  */
 function stripTypes(file: string, source: string): StrippedSource {
-  try {
-    const result = transformSync(source, {
-      loader: 'ts',
-      format: 'esm',
-      target: 'es2022',
-      sourcefile: file,
-      sourcemap: true,
-      logLevel: 'silent',
-    });
-    return { code: result.code, map: result.map ? new TraceMap(result.map) : null };
-  } catch (error) {
-    const first = (error as { errors?: Array<{ text: string; location?: { line: number; column: number } }> }).errors?.[0];
-    return {
-      code: '',
-      map: null,
-      error: {
-        message: first?.text ?? errorMessage(error),
-        ...(first?.location ? { line: first.location.line, column: first.location.column + 1 } : {}),
-      },
-    };
+  const options = {
+    loader: 'ts' as const,
+    format: 'esm' as const,
+    target: 'es2022' as const,
+    sourcefile: file,
+    sourcemap: true,
+    logLevel: 'silent' as const,
+  };
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const result = transformSync(source, options);
+      return { code: result.code, map: result.map ? new TraceMap(result.map) : null };
+    } catch (error) {
+      // A dead service says nothing about the file: try once more in a fresh
+      // process before blaming the author's syntax.
+      if (attempt === 0 && isServiceFailure(error)) continue;
+      if (isServiceFailure(error)) {
+        return {
+          code: '',
+          map: null,
+          toolchain: true,
+          error: { message: `esbuild 不可用：${errorMessage(error)}` },
+        };
+      }
+      const first = (error as { errors?: Array<{ text: string; location?: { line: number; column: number } }> }).errors?.[0];
+      return {
+        code: '',
+        map: null,
+        error: {
+          message: first?.text ?? errorMessage(error),
+          ...(first?.location ? { line: first.location.line, column: first.location.column + 1 } : {}),
+        },
+      };
+    }
   }
 }
 
@@ -331,12 +371,14 @@ function scanSource(file: string, source: string, options: CompileFilmOptions): 
   const stripped = stripTypes(file, source);
   if (stripped.error) {
     diagnostics.push({
-      code: 'FILM_SYNTAX_ERROR',
+      code: stripped.toolchain ? 'FILM_TOOLCHAIN_FAILED' : 'FILM_SYNTAX_ERROR',
       message: stripped.error.message,
       severity: 'error',
       file,
       ...(stripped.error.line !== undefined ? { line: stripped.error.line, column: stripped.error.column } : {}),
-      fix: 'Annotations are erased with esbuild before the film runs, so fix the syntax above; JSX is not supported.',
+      fix: stripped.toolchain
+        ? 'The compiler process died before this file was checked. Re-run the command; if it persists, run `npx ticktoon close` and start the workbench again.'
+        : 'Annotations are erased with esbuild before the film runs, so fix the syntax above; JSX is not supported.',
     });
     return diagnostics;
   }
