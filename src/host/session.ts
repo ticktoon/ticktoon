@@ -8,10 +8,10 @@
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { ensureBrowser, type BrowserInfo } from './browser.js';
+import { ensureBrowser, launchHeadlessBrowser, probeBrowser, readBrowserState, type BrowserInfo, type EphemeralBrowser } from './browser.js';
 import { CdpConnection, listTargets, type CdpTargetInfo } from './cdp.js';
 import { buildFilmPayload, packageDistDir } from './project.js';
-import { readWorkbenchState } from './workbench.js';
+import { readWorkbenchState, type WorkbenchState } from './workbench.js';
 import { startFrameReceiver, type HostReceiver } from './receiver.js';
 
 export interface SessionOptions {
@@ -19,6 +19,10 @@ export interface SessionOptions {
   project?: string;
   /** Reuse a live `ticktoon workbench` page for the same project. Defaults to true. */
   reuseWorkbench?: boolean;
+  /** When reusing a live workbench page, fully reload it after a project switch. */
+  reloadWorkbench?: boolean;
+  /** When a live workbench exists, attach to its browser without ever launching a new one. */
+  attachOnly?: boolean;
   /** Page that hosts the player. Ignored when `project` is set. */
   url?: string;
   /** Extra wait after the readout reaches the requested time, in ms. */
@@ -34,6 +38,26 @@ export interface SessionOptions {
   tolerateStartupError?: boolean;
   /** Where frames land. Defaults to `<project>/.ticktoon/shots`, or `<cwd>/.ticktoon/shots` without a project. */
   outDir?: string;
+  /**
+   * Run this session in a throwaway headless Chrome (own temp profile, killed
+   * and removed on close). Batch commands (shot / sheet / render) use it so
+   * they never open a window and never disturb the shared workbench browser.
+   */
+  headless?: boolean;
+  /**
+   * Preferred loopback port for a workbench receiver, so its URL is stable
+   * across restarts. Batch commands leave this unset (ephemeral port).
+   */
+  preferredPort?: number;
+  /** Parent folder whose child projects the Studio may switch between. */
+  projectsRoot?: string;
+  /** Persists a project switch so the global workbench state tracks the page. */
+  onSwitchProject?: (projectDir: string) => Promise<void>;
+  /**
+   * Start a Studio page with no project selected. The page lists projects from
+   * `projectsRoot` and asks the user to pick one before a film appears.
+   */
+  emptyWorkbench?: boolean;
 }
 
 export interface Shot {
@@ -249,9 +273,17 @@ function defaultOutDir(root: string): string {
   return path.resolve(root, '.ticktoon', 'shots');
 }
 
-function exportName(): string {
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  return `film-${stamp}.mp4`;
+/** Local time stamp shared by export names, e.g. `20261218-125847`. */
+function exportStamp(): string {
+  const now = new Date();
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+}
+
+/** `<project>-<timestamp>.mp4`, matching what the Studio page suggests. */
+function exportName(projectDir: string): string {
+  const base = path.basename(projectDir).replace(/[\\/:*?"<>|]/g, '-').trim();
+  return `${base || 'film'}-${exportStamp()}.mp4`;
 }
 
 function frameName(time: number): string {
@@ -314,7 +346,10 @@ export class HostSession {
   private readonly projectDir: string;
   private readonly project: boolean;
   private readonly startupError: string | null;
+  /** True when this Studio opened with no project and is waiting for a pick. */
+  private readonly needProject: boolean;
   private readonly ownedTargetId: string | null;
+  private readonly ephemeral: EphemeralBrowser | null;
   private closed = false;
 
   private constructor(
@@ -325,7 +360,9 @@ export class HostSession {
     options: SessionOptions,
     film: FilmInfo | null,
     startupError: string | null,
+    needProject: boolean,
     ownedTargetId: string | null,
+    ephemeral: EphemeralBrowser | null,
   ) {
     this.browser = browser;
     this.url = url;
@@ -338,7 +375,9 @@ export class HostSession {
     this.outDir = options.outDir ?? defaultOutDir(this.projectDir);
     this.project = options.project !== undefined;
     this.startupError = startupError;
+    this.needProject = needProject;
     this.ownedTargetId = ownedTargetId;
+    this.ephemeral = ephemeral;
   }
 
   static async open(options: SessionOptions = {}): Promise<HostSession> {
@@ -347,23 +386,36 @@ export class HostSession {
     let receiver: HostReceiver | null = null;
     let url: string;
     let sharedPage = false;
+    let sharedWorkbench: WorkbenchState | null = null;
+    let ephemeral: EphemeralBrowser | null = null;
 
-    if (project) {
+    // A workbench may open with no project: the page lists projects and waits
+    // for the user to pick one. It still needs a receiver of its own to serve
+    // the page and to accept the eventual POST /project switch.
+    const emptyWorkbench = !project && options.emptyWorkbench === true;
+    if (project || emptyWorkbench) {
       // A running `workbench` already owns a page for this project: reuse it
       // instead of navigating the window to a second server that dies when this
-      // short-lived command exits.
-      const shared = options.reuseWorkbench === false ? null : await readWorkbenchState(project);
-      if (shared) {
-        url = shared.url;
+      // short-lived command exits. A headless batch session never shares it.
+      // An empty workbench cannot be reused from state — it has no project dir.
+      sharedWorkbench = emptyWorkbench || options.reuseWorkbench === false || options.headless
+        ? null
+        : await readWorkbenchState();
+      if (sharedWorkbench) {
+        url = sharedWorkbench.url;
         sharedPage = true;
       } else {
         // One loopback port carries the page, the compiled film and the declared
         // assets, so a project needs neither a bundler nor a dev server.
         receiver = await startFrameReceiver({
           staticRoot: packageDistDir(import.meta.url),
-          assetRoot: path.join(project, 'assets'),
-          projectRoot: project,
-          getFilm: (base) => buildFilmPayload(project, base),
+          ...(project ? { assetRoot: path.join(project, 'assets'), projectRoot: project } : {}),
+          ...(options.projectsRoot ? { projectsRoot: options.projectsRoot } : {}),
+          ...(options.onSwitchProject ? { onSwitchProject: options.onSwitchProject } : {}),
+          // Always pass getFilm: an empty Studio needs it once the user picks a
+          // project. The receiver only calls it when projectRoot is set.
+          getFilm: (base, projectDir) => buildFilmPayload(projectDir, base),
+          ...(Number.isInteger(options.preferredPort) ? { preferredPort: options.preferredPort } : {}),
         });
         url = `${receiver.url}/code-page.html`;
       }
@@ -376,7 +428,41 @@ export class HostSession {
     let ownedTargetId: string | null = null;
     let browserPort: number | null = null;
     try {
-      const browser = await ensureBrowser(project ? {} : { url });
+      let browser: BrowserInfo;
+      if (options.headless) {
+        ephemeral = await launchHeadlessBrowser();
+        browser = ephemeral.info;
+      } else if (sharedWorkbench?.browserPort) {
+        // The workbench runs with `--no-open`: its page lives in a private
+        // headless browser, not in the shared visible window. Attach to that
+        // DevTools port instead of launching or navigating the host browser.
+        browser = {
+          port: sharedWorkbench.browserPort,
+          profileDir: sharedWorkbench.browserProfile ?? '',
+          startedAt: '',
+          endpoint: `http://127.0.0.1:${sharedWorkbench.browserPort}`,
+          reused: true,
+          version: '',
+        };
+      } else if (options.attachOnly && sharedWorkbench) {
+        // Reusing a Studio must never launch a second Chrome. The visible
+        // browser is discoverable only through Ticktoon's own state file;
+        // a manually opened Chrome has no CDP endpoint and cannot be checked.
+        const state = await readBrowserState();
+        if (!state) throw new Error('未找到 Ticktoon 管理的浏览器；请在已打开的 Studio 页面手动刷新');
+        const info = await probeBrowser(state.port);
+        if (!info) throw new Error('Ticktoon 管理的浏览器未运行；请在已打开的 Studio 页面手动刷新');
+        browser = {
+          ...state,
+          endpoint: `http://127.0.0.1:${state.port}`,
+          reused: true,
+          version: info.Browser ?? '',
+        };
+      } else {
+        // A Studio (with or without a project) owns a dedicated tab; only a
+        // hand-written external page reuses and navigates a tab.
+        browser = await ensureBrowser(project || emptyWorkbench ? {} : { url });
+      }
       browserPort = browser.port;
       const targets = await listTargets(browser.port);
       const pages = targets.filter((target) => target.type === 'page' && target.webSocketDebuggerUrl);
@@ -387,9 +473,9 @@ export class HostSession {
 
       if (sharedPage) {
         const existing = pages.find((target) => target.url.startsWith(prefix));
-        if (!existing) throw new Error('工作台标签页已关闭；请重新运行 npx ticktoon workbench');
+        if (!existing) throw new Error('工作台标签页已关闭；请在已打开的 Studio 页面手动刷新');
         match = existing;
-      } else if (project) {
+      } else if (project || emptyWorkbench) {
         // Never navigate another project's tab. A newly launched browser gets
         // its initial about:blank tab; an existing browser gets a dedicated target.
         const initialBlank = browser.reused
@@ -414,17 +500,29 @@ export class HostSession {
 
       let film: FilmInfo | null = null;
       let startupError: string | null = null;
+      let needProject = false;
       if (project) {
         if (sharedPage) {
-          // The page already owns the workbench Player. Recompile in place so a
-          // broken file fails this command without wiping the last good frame,
-          // diagnostics or playback position.
-          const updated = await connection.evaluate<({ ok: boolean; error?: string } & FilmInfo) | null>(
-            'typeof window.__ticktoonUpdate === "function" ? window.__ticktoonUpdate() : null',
-          );
-          if (!updated) throw new Error('工作台页面没有 __ticktoonUpdate，无法在不破坏旧帧的情况下更新');
-          if (!updated.ok) throw new Error(updated.error ?? 'film 更新失败');
-          film = { width: updated.width ?? 0, height: updated.height ?? 0, fps: updated.fps ?? 0, duration: updated.duration ?? 0 };
+          if (options.reloadWorkbench) {
+            // The server already switched projects. A full page reload also
+            // rebuilds the project picker (important when leaving an empty
+            // Studio) and starts the new film from the beginning.
+            await connection.reload(readyTimeout);
+            await connection.waitFor(PAGE_READY, readyTimeout);
+            const ready = await connection.evaluate<{ ok: boolean; error?: string } & FilmInfo>('window.__ticktoonReady');
+            if (!ready?.ok) throw new Error(ready?.error ?? '工作台重新加载后没有就绪');
+            film = { width: ready.width ?? 0, height: ready.height ?? 0, fps: ready.fps ?? 0, duration: ready.duration ?? 0 };
+          } else {
+            // The page already owns the workbench Player. Recompile in place so a
+            // broken file fails this command without wiping the last good frame,
+            // diagnostics or playback position.
+            const updated = await connection.evaluate<({ ok: boolean; error?: string } & FilmInfo) | null>(
+              'typeof window.__ticktoonUpdate === "function" ? window.__ticktoonUpdate() : null',
+            );
+            if (!updated) throw new Error('工作台页面没有 __ticktoonUpdate，无法在不破坏旧帧的情况下更新');
+            if (!updated.ok) throw new Error(updated.error ?? 'film 更新失败');
+            film = { width: updated.width ?? 0, height: updated.height ?? 0, fps: updated.fps ?? 0, duration: updated.duration ?? 0 };
+          }
         } else {
           // The page reports its own failure, so a compile error arrives as a
           // readable message instead of a timeout.
@@ -437,16 +535,22 @@ export class HostSession {
             film = { width: ready.width ?? 0, height: ready.height ?? 0, fps: ready.fps ?? 0, duration: ready.duration ?? 0 };
           }
         }
+      } else if (emptyWorkbench) {
+        // The page boots into "choose a project" and still reports readiness.
+        await connection.waitFor(PAGE_READY, readyTimeout);
+        const ready = await connection.evaluate<{ needProject?: boolean } | null>('window.__ticktoonReady');
+        needProject = ready?.needProject === true;
       } else {
         await connection.waitFor(CANVAS_READY, readyTimeout);
       }
 
       receiver ??= await startFrameReceiver();
-      return new HostSession(browser, url, connection, receiver, options, film, startupError, ownedTargetId);
+      return new HostSession(browser, url, connection, receiver, options, film, startupError, needProject, ownedTargetId, ephemeral);
     } catch (error) {
       connection?.close();
       receiver?.close();
-      if (ownedTargetId && browserPort) void closePageTarget(browserPort, ownedTargetId);
+      if (ephemeral) await ephemeral.close().catch(() => undefined);
+      else if (ownedTargetId && browserPort) void closePageTarget(browserPort, ownedTargetId);
       throw error;
     }
   }
@@ -459,6 +563,11 @@ export class HostSession {
   /** Initial compile error, when the workbench was opened with tolerance. */
   get initialError(): string | null {
     return this.startupError;
+  }
+
+  /** True when the Studio opened with no project and awaits a selection. */
+  get awaitingProject(): boolean {
+    return this.needProject;
   }
 
   /**
@@ -548,7 +657,7 @@ export class HostSession {
    */
   async exportVideo(options: ExportVideoOptions = {}): Promise<ExportResult> {
     this.assertOpen();
-    const destination = options.path ?? path.resolve(this.projectDir, '.ticktoon', 'exports', exportName());
+    const destination = options.path ?? path.resolve(this.projectDir, '.ticktoon', 'exports', exportName(this.projectDir));
     await mkdir(path.dirname(destination), { recursive: true });
     const name = path.basename(destination);
     const received = this.receiver.expectFile(name, destination);
@@ -592,7 +701,8 @@ export class HostSession {
     this.closed = true;
     this.receiver.close();
     this.connection.close();
-    if (this.ownedTargetId) await closePageTarget(this.browser.port, this.ownedTargetId);
+    if (this.ownedTargetId && !this.ephemeral) await closePageTarget(this.browser.port, this.ownedTargetId);
+    if (this.ephemeral) await this.ephemeral.close();
   }
 }
 
