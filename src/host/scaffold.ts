@@ -1,10 +1,14 @@
 /**
  * Turns an empty directory into a ticktoon project.
  *
- * The value here is not saving keystrokes: `AGENTS.md` is the contract an agent
- * reads before writing a single line of film code, and the project files are the
- * whole authoring surface. `init` is idempotent — running it twice must never
+ * The value here is not saving keystrokes: `README.md` is where an agent lands
+ * before writing a single line of film code, and the project files are the whole
+ * authoring surface. `init` is idempotent — running it twice must never
  * overwrite a film that someone already wrote.
+ *
+ * The contract itself is not copied in. It ships with the engine as
+ * `docs/AGENTS.md`, so a project always reads the version that is installed;
+ * only the derived README is written here (see `contract.ts`).
  *
  * A project is TypeScript by default. Types are erased before the film runs, so
  * they cost nothing at render time, and they are the only part of the authoring
@@ -15,6 +19,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { access, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { PROJECT_README, syncProjectContract } from './contract.js';
 import { CONFIG_FILE, type ProjectConfig } from './project.js';
 
 export type ProjectTemplate = 'starter' | 'intro';
@@ -117,6 +122,12 @@ export interface InitResult {
   created: string[];
   kept: string[];
   installed: boolean;
+  /**
+   * Where an old in-project `AGENTS.md` was moved, relative to the project root.
+   * Older engines copied the long contract into the project; it now lives with
+   * the engine, so the stale copy is archived rather than deleted.
+   */
+  archived: string | null;
 }
 
 async function writeOnce(dir: string, name: string, content: string, force: boolean, result: InitResult): Promise<void> {
@@ -152,7 +163,7 @@ export async function initProject(dir: string, options: InitOptions = {}): Promi
     await mkdir(path.join(root, relative), { recursive: true });
   }
 
-  const result: InitResult = { dir: root, created: [], kept: [], installed: false };
+  const result: InitResult = { dir: root, created: [], kept: [], installed: false, archived: null };
   const force = options.force === true;
   const template = options.template ?? 'starter';
 
@@ -170,7 +181,12 @@ export async function initProject(dir: string, options: InitOptions = {}): Promi
   await writeOnce(root, 'narration.txt', variantTemplate(template, 'narration.txt'), force, result);
   await writeOnce(root, 'tsconfig.json', sharedTemplate('tsconfig.json'), force, result);
   await writeOnce(root, 'ticktoon.env.d.ts', sharedTemplate('ticktoon.env.d.ts'), force, result);
-  await writeOnce(root, 'AGENTS.md', sharedTemplate('AGENTS.md'), force, result);
+
+  // Derived, like the resource types below: one short contract shared by every
+  // project, calibrated against the installed engine instead of kept.
+  const contract = await syncProjectContract(root);
+  (contract.readme ? result.created : result.kept).push(PROJECT_README);
+  result.archived = contract.archived;
 
   // Derived from ticktoon.json, so every init run refreshes it: a stale resource
   // list would reject names the project does have, or accept ones it does not.

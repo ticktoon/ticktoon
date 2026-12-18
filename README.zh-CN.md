@@ -40,7 +40,7 @@ Agent 会自动安装 Ticktoon → 创建 `my-film` 项目 → 编写画面 → 
 | | |
 |---|---|
 | **01 / 绝对时间，逐帧确定**<br>所有画面由 `frame / fps` 推导。Seek、截帧和导出求值同一帧。 | **02 / Canvas + Three.js**<br>自由组合 2D 绘制、WebGL 图层、GLB 模型、字体、图片、视频和数据素材。 |
-| **03 / 直接编码为 MP4**<br>Canvas 帧直接进入 WebCodecs 与 MP4 muxer，不做 DOM 截图，也不需要逐帧图片序列。 | **04 / 为创作与 Agent 设计**<br>工作台提供播放、时间轴、圈注和导出；`AGENTS.md`、资源类型与编译诊断让 Agent 能自查和修复。 |
+| **03 / 直接编码为 MP4**<br>Canvas 帧直接进入 WebCodecs 与 MP4 muxer，不做 DOM 截图，也不需要逐帧图片序列。 | **04 / 为创作与 Agent 设计**<br>工作台提供播放、时间轴、圈注和导出；创作契约（`AGENTS.md`）随引擎发布，加上资源类型与编译诊断，让 Agent 能自查和修复。 |
 
 ## 一个文件夹，就是一部影片
 
@@ -51,7 +51,7 @@ my-film/
 ├─ assets/              # 图片、字体、音频、视频、GLB、数据
 ├─ ticktoon.json        # 尺寸、fps、时长、资源声明
 ├─ timeline.json        # 文件音频与字幕 cues
-└─ AGENTS.md            # Agent 创作契约
+└─ README.md            # 生成物，指向引擎里的创作契约
 ```
 
 没有 scene 生命周期、页面入口约定或独立前端工程。文件组织、import 和转场由普通 TypeScript 代码负责，运行时始终是一条绝对时间线。
@@ -69,7 +69,7 @@ my-film/
 - **3.0 更新说明：** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/release-3.0.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/release-3.0.zh-CN.md)
 - **引擎使用与安装：** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.zh-CN.md)
 - **内部实现与资源模型：** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/internals.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/internals.zh-CN.md)
-- **Agent 创作契约：** [`templates/shared/AGENTS.md`](templates/shared/AGENTS.md)
+- **Agent 创作契约：** [`docs/AGENTS.md`](docs/AGENTS.md)
 - **本地开发：** [CONTRIBUTING.md](CONTRIBUTING.md)
 - **协议类型：** [`src/protocol.ts`](src/protocol.ts)（仓库源码；npm 包内为 `dist/protocol.d.ts`）
 - **多文件编译器与 source map 诊断：** `ticktoon/compiler`

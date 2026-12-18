@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { buildFilmPayload } from '../dist/host/project.js';
+import { syncProjectContract } from '../dist/host/contract.js';
 import {
   clearResolvedAnnotations,
   createAnnotation,
@@ -107,7 +108,18 @@ try {
   assert.equal(await deleteAnnotation(dir, second.id), true);
   assert.equal((await readAnnotations(dir)).items.length, 0);
 
-  console.log('host smoke ok: timeline, model assets, asset-root boundary, annotations');
+  // The project's short contract belongs to the engine: compiling writes it, and
+  // a copy of the long contract left behind by an older engine is archived
+  // rather than deleted or left in the root to be auto-loaded.
+  await writeFile(path.join(dir, 'AGENTS.md'), '# 旧版契约\n');
+  await buildFilmPayload(dir, base);
+  assert.match(await readFile(path.join(dir, 'README.md'), 'utf8'), /node_modules\/ticktoon\/docs\/AGENTS\.md/);
+  assert.equal(await readFile(path.join(dir, '.ticktoon', 'AGENTS.legacy.md'), 'utf8'), '# 旧版契约\n');
+  await assert.rejects(readFile(path.join(dir, 'AGENTS.md'), 'utf8'));
+  // Calibration is compare-then-write, so a second pass changes nothing.
+  assert.deepEqual(await syncProjectContract(dir), { readme: false, archived: null });
+
+  console.log('host smoke ok: timeline, model assets, asset-root boundary, annotations, contract');
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

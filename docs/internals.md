@@ -2,7 +2,7 @@
 
 **English** | [简体中文](internals.zh-CN.md)
 
-**Audience:** Ticktoon maintainers and contributors. Film authors do not need this document — the authoring contract lives in the generated `AGENTS.md` of each project.
+**Audience:** Ticktoon maintainers and contributors. Film authors do not need this document — the authoring contract is [`AGENTS.md`](AGENTS.md), shipped with the engine rather than copied into each project.
 
 This document describes the current 3.0 implementation. Usage is in [Engine Usage](engine.md), and [`dist/protocol.d.ts`](../dist/protocol.d.ts) is the authoritative type source.
 

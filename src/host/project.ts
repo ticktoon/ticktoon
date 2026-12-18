@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileFilm, type FilmDiagnostic, type FilmSourceFile } from '../compiler/index.js';
 import type { AudioEvent, Cue, CueChar, FilmResourceType } from '../protocol.js';
+import { syncProjectContract } from './contract.js';
 
 export const CONFIG_FILE = 'ticktoon.json';
 export const DEFAULT_ENTRY = 'film.ts';
@@ -352,6 +353,11 @@ async function collectAssetFiles(dir: string): Promise<string[]> {
 }
 
 export async function buildFilmPayload(dir: string, baseUrl: string): Promise<FilmPayload> {
+  // Every compile path runs through here — CLI compile, shot, sheet, render and
+  // the Studio's reload — so this is where the project's short contract is
+  // re-aligned with the installed engine. Upgrading is `npm i -D ticktoon@...`
+  // and then any command; nobody has to remember a separate step.
+  await syncProjectContract(dir).catch(() => undefined);
   // Attach the folder name once for every return path (including compile
   // errors) so the Studio can label itself even when the film is broken.
   const payload = await compileFilmPayload(dir, baseUrl);

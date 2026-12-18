@@ -2,7 +2,7 @@
 
 **Status:** Ticktoon 3.0, protocol version `3.0`.
 
-**Audience:** anyone evaluating 3.0 or upgrading from 2.x. This is a changelog, not an authoring or API reference — see the generated `AGENTS.md` for film authoring and [Engine Usage](engine.md) for API details.
+**Audience:** anyone evaluating 3.0 or upgrading from 2.x. This is a changelog, not an authoring or API reference — see `AGENTS.md` for film authoring and [Engine Usage](engine.md) for API details.
 
 Ticktoon 3.0 is a breaking rewrite. It removes scenes and the scene lifecycle, collapses the runtime to one absolute timeline, and moves authoring into a TypeScript project with a built-in workbench.
 
@@ -24,7 +24,7 @@ my-film/
   timeline.json
   assets/
   tsconfig.json
-  AGENTS.md
+  README.md
 ```
 
 There is no bundler, dev server, hand-written page, or page contract. The CLI serves the compiled film and project assets through its own loopback host.

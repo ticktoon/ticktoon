@@ -211,8 +211,19 @@ async function createProject(dir, flags, template) {
   process.stdout.write(`ticktoon 项目已创建：${result.dir}\n`);
   if (result.created.length) process.stdout.write(`  新建  ${result.created.join('、')}\n`);
   if (result.kept.length) process.stdout.write(`  保留  ${result.kept.join('、')}（已存在，未覆盖）\n`);
+  printArchived(result);
   process.stdout.write(`  依赖  ${result.installed ? '已安装' : '未安装（运行 npm install，或加 --no-install 跳过）'}\n`);
   printAccessCard(result.dir, null);
+}
+
+/**
+ * Older engines copied the long contract into the project, where it froze at the
+ * version that scaffolded it. It now ships with the engine, so init moves the
+ * stale copy aside instead of deleting anything.
+ */
+function printArchived(result) {
+  if (!result.archived) return;
+  process.stdout.write(`  旧契约  ${result.archived}（AGENTS.md 改为随引擎走，见 README.md）\n`);
 }
 
 /**
@@ -485,12 +496,15 @@ async function main() {
         if (flags.force === true) {
           const result = await initProject(dir, { install: false, force: true, template });
           process.stdout.write(`ticktoon 项目已重置：${result.dir}\n`);
+          printArchived(result);
           printAccessCard(result.dir, null);
         } else {
           // Idempotent refresh: writeOnce preserves authored files, while the
-          // resource declaration and package script defaults are regenerated.
-          await initProject(dir, { install: false, force: false, template });
+          // resource declaration, README and package script defaults are
+          // regenerated.
+          const result = await initProject(dir, { install: false, force: false, template });
           process.stdout.write(`ticktoon 项目已刷新：${dir}\n`);
+          printArchived(result);
         }
       } else {
         await createProject(dir, flags, template);

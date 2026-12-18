@@ -2,7 +2,7 @@
 
 **状态：** Ticktoon 3.0，协议版本 `3.0`。
 
-**读者：** 评估 3.0 或从 2.x 升级的用户。这是版本变更说明，不是创作指南或 API 手册；写影片看项目里的 `AGENTS.md`，查 API 看[引擎使用](engine.zh-CN.md)。
+**读者：** 评估 3.0 或从 2.x 升级的用户。这是版本变更说明，不是创作指南或 API 手册；写影片看 `AGENTS.md`，查 API 看[引擎使用](engine.zh-CN.md)。
 
 Ticktoon 3.0 是一次破坏性重写：移除 scene 和场景生命周期，运行时收敛到一条绝对时间线，作者入口变成 TypeScript 项目 + 引擎自带工作台。
 
@@ -24,7 +24,7 @@ my-film/
   timeline.json
   assets/
   tsconfig.json
-  AGENTS.md
+  README.md
 ```
 
 不需要 bundler、dev server、手写页面或页面约定。CLI 自带 loopback 宿主，提供编译后的 film 和项目资源。

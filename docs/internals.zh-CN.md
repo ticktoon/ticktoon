@@ -2,7 +2,7 @@
 
 [English](internals.md) | **简体中文**
 
-**读者：** Ticktoon 引擎的维护者和贡献者。影片作者不需要读本文——创作契约在项目生成的 `AGENTS.md` 里。
+**读者：** Ticktoon 引擎的维护者和贡献者。影片作者不需要读本文——创作契约是随引擎发布的 [`AGENTS.md`](AGENTS.md)，不在每个项目里存副本。
 
 本文记录当前 3.0 实现的结构与关键约束。使用方式见[引擎使用](engine.zh-CN.md)，字段类型以 [`dist/protocol.d.ts`](../dist/protocol.d.ts) 为准。
 

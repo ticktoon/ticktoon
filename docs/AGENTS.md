@@ -5,6 +5,8 @@
 
 `starter/scenes/scene1.ts` 故意不提供配色、排版、装饰或动画默认值。根据用户的主题、素材和风格 brief 建立视觉，不要从示例项目照搬风格。
 
+这份契约在引擎里（`node_modules/ticktoon/docs/AGENTS.md`），随引擎版本更新；项目里的 `README.md` 只是指向它的短说明，不用另找副本。
+
 ## 命令与默认工作流
 
 | 目的 | 命令 |
@@ -18,7 +20,7 @@
 | 生成旁白/字幕 | `npm run voice -- --write`（读 `narration.txt`） |
 | 读圈注 | `npx ticktoon feedback --json`；改完用 `feedback resolve <id>`，决定不改用 `dismiss <id>`，确认要删才用 `delete <id>` |
 | 打开工作台 | `npx ticktoon workbench`（本地弹窗）；agent/宿主面板用 `npx ticktoon workbench . --no-open`（不弹窗口，输出 URL） |
-| 刷新项目脚手架 | `npx ticktoon init`（幂等：只补缺失文件、刷新 `ticktoon.resources.d.ts`；`--force` 会连 `film.ts` 一起重置，已有作品时不要用） |
+| 刷新项目脚手架 | `npx ticktoon init`（幂等：只补缺失文件、刷新 `ticktoon.resources.d.ts` 和 `README.md`；`--force` 会连 `film.ts` 一起重置，已有作品时不要用） |
 | 关闭工作台 | `npx ticktoon close`（仅在用户明确要求或排障时） |
 
 ### 视觉自检

@@ -40,7 +40,7 @@ The agent installs Ticktoon → creates the `my-film` project → writes the vis
 | | |
 |---|---|
 | **01 / Absolute, deterministic time**<br>Every frame is derived from `frame / fps`. Seek, frame capture, and export evaluate the same frame. | **02 / Canvas + Three.js**<br>Freely combine 2D drawing, WebGL layers, GLB models, fonts, images, video, and data assets. |
-| **03 / Direct MP4 encoding**<br>Canvas frames go straight into WebCodecs and the MP4 muxer. No DOM screenshots or frame-by-frame image sequence required. | **04 / Built for authors and agents**<br>The workbench provides playback, timelines, annotations, and export; `AGENTS.md`, typed resources, and compiler diagnostics help agents check and fix their work. |
+| **03 / Direct MP4 encoding**<br>Canvas frames go straight into WebCodecs and the MP4 muxer. No DOM screenshots or frame-by-frame image sequence required. | **04 / Built for authors and agents**<br>The workbench provides playback, timelines, annotations, and export; the authoring contract (`AGENTS.md`) ships with the engine, and typed resources plus compiler diagnostics help agents check and fix their work. |
 
 ## A folder is a film
 
@@ -51,7 +51,7 @@ my-film/
 ├─ assets/              # images, fonts, audio, video, GLB, data
 ├─ ticktoon.json        # dimensions, fps, duration, resource declarations
 ├─ timeline.json        # file audio and subtitle cues
-└─ AGENTS.md            # agent authoring contract
+└─ README.md            # generated; points at the engine's authoring contract
 ```
 
 There is no scene lifecycle, page entry convention, or standalone frontend app. File organization, imports, and transitions are handled by ordinary TypeScript; the runtime always remains one absolute timeline.
@@ -69,7 +69,7 @@ There is no scene lifecycle, page entry convention, or standalone frontend app. 
 - **3.0 release notes:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/release-3.0.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/release-3.0.zh-CN.md)
 - **Engine usage and installation:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/engine.zh-CN.md)
 - **Internals and resource model:** [English](https://github.com/ticktoon/ticktoon/blob/main/docs/internals.md) · [简体中文](https://github.com/ticktoon/ticktoon/blob/main/docs/internals.zh-CN.md)
-- **Agent authoring contract:** [`templates/shared/AGENTS.md`](templates/shared/AGENTS.md)
+- **Agent authoring contract:** [`docs/AGENTS.md`](docs/AGENTS.md)
 - **Local development:** [CONTRIBUTING.md](CONTRIBUTING.md)
 - **Protocol types:** [`src/protocol.ts`](src/protocol.ts) (source; `dist/protocol.d.ts` in the npm package)
 - **Multi-file compiler and source-map diagnostics:** `ticktoon/compiler`
