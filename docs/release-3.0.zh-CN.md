@@ -44,7 +44,7 @@ my-film/
 - 编译失败保留上一帧、播放位置和完整诊断；
 - `shot`、`sheet`、`render` 使用独立临时会话；Studio 保持为独立的审片界面。
 
-工作台是一个常驻 Studio，服务**所有项目**：顶栏下拉框原地切换项目、重新编译，不关闭 Studio、也不另起进程。也可以**不带项目启动**：省略 `[dir]` 时 Studio 先空打开，下拉框列出项目等用户选择（选之前运行时状态的 `dir` 为空）。运行时状态是全局单份 `~/.ticktoon/workbench.json`（`dir` 记录当前显示的项目），圈注与资源始终跟随该项目。默认前台运行，`--detach` 可后台启动。`--no-open` 不弹出浏览器窗口：CDP 页面放在私有无头 Chrome 中，打印的 URL 交给用户自己打开。`--status` 只探测不启动：输出 JSON（`active` / `url` / `dir` / `headless`），让 agent 复用已有 Studio，而不是再起一个。
+工作台是一个常驻 Studio，服务**所有项目**：顶栏下拉框原地切换项目、重新编译，不关闭 Studio、也不另起进程。也可以**不带项目启动**：省略 `[dir]` 时 Studio 先空打开，下拉框列出项目等用户选择（选之前运行时状态的 `dir` 为空）。运行时状态是全局单份 `~/.ticktoon/workbench.json`（`dir` 记录当前显示的项目），圈注与资源始终跟随该项目。默认前台运行，`--detach` 可后台启动。`--no-open` 不弹出浏览器窗口：CDP 页面放在私有无头 Chrome 中，打印的 URL 交给用户自己打开。`--status` 只探测不启动：输出 JSON（`active` / `url` / `dir` / `pid` / `headless`），让 agent 复用已有 Studio，而不是再起一个。
 
 下拉框扫描的父目录由 `npx ticktoon config --projects-root <目录>` 设置（用户配置存 `~/.ticktoon/config.json`）；未设置时取当前 Studio 项目的父目录（空 Studio 无项目时取当前目录）。启动工作台会先探测是否已有活跃 Studio：有则复用并原地切换到目标项目（无参调用则保持原状），不再另起进程或浏览器，这样用户自己开的 Studio 与 agent 起的不会变成两个实例。工作台绑定固定端口 3473（占用则顺延，全占用回退随机端口），URL 在重启后保持稳定；批量命令 `shot` / `sheet` / `render` 仍使用随机端口，不占用固定端口。
 

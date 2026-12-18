@@ -147,6 +147,7 @@ my-film/
 | `active` | 是否已有活跃 Studio |
 | `url` | 页面地址 |
 | `dir` | 当前显示的项目；空 Studio 未选项目时为空串 |
+| `pid` | Studio 进程号，用于确认是否还活着 |
 | `headless` | `false` 是用户手动开的有窗口 Studio；`true` 是 agent 起的无头工作台 |
 
 不用 `workbench` 也能出图：`shot` / `sheet` / `render` 在一次性无头 Chrome（临时 profile，用完即关）中运行，不弹窗口，也不依赖、不会关闭正在运行的 Studio。

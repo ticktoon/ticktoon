@@ -147,6 +147,7 @@ The browser editor: playback, timeline, annotations, MP4 export. Every project s
 | `active` | Whether a Studio is running |
 | `url` | Page address |
 | `dir` | Displayed project; empty string for an empty Studio with no project |
+| `pid` | Studio process id, for checking whether it is still alive |
 | `headless` | `false` for a Studio the user opened with a window; `true` for an agent-started headless one |
 
 You do not need `workbench` to produce files: `shot` / `sheet` / `render` run in a throwaway headless Chrome (temp profile, closed when done) — no window, and they neither depend on nor close a running Studio.
