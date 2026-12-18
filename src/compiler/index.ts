@@ -88,7 +88,25 @@ interface AstNode {
  * authoring concern only: the runtime still receives one JavaScript `code`
  * string. Type declarations (`*.d.ts`) are ignored rather than bundled.
  */
-export async function compileFilm(files: readonly FilmSourceFile[], options: CompileFilmOptions = {}): Promise<CompileFilmResult> {
+export function compileFilm(files: readonly FilmSourceFile[], options: CompileFilmOptions = {}): Promise<CompileFilmResult> {
+  return serialized(() => compileFilmOnce(files, options));
+}
+
+/**
+ * One compile at a time. The Studio compiles from several places at once (the
+ * page loading, a project switch, `reload`, `shot`), and overlapping calls
+ * fight over the same esbuild process: the losers report "The service is no
+ * longer running" even though the sources are fine.
+ */
+let compileQueue: Promise<unknown> = Promise.resolve();
+
+function serialized<T>(run: () => Promise<T>): Promise<T> {
+  const next = compileQueue.then(run, run);
+  compileQueue = next.then(() => undefined, () => undefined);
+  return next;
+}
+
+async function compileFilmOnce(files: readonly FilmSourceFile[], options: CompileFilmOptions = {}): Promise<CompileFilmResult> {
   const entry = normalizeId(options.entry ?? DEFAULT_ENTRY);
   const byPath = new Map<string, string>();
   const diagnostics: FilmDiagnostic[] = [];
