@@ -80,13 +80,17 @@
     "globals": "^16.5.0",
     "mediabunny": "1.65.2"
   },
+  "optionalDependencies": {
+    "ws": "^8.18.3"
+  },
   "devDependencies": {
     "@types/node": "^20.19.43",
+    "@types/ws": "^8.18.1",
     "@types/three": "^0.180.0",
     "three": "^0.180.0",
     "typescript": "^5.9.3"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=18.18.0"
   }
 }

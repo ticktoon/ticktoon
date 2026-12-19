@@ -17,7 +17,7 @@ npx ticktoon init my-film
 ```
 
 - 运行时是浏览器：需要 Canvas 和 WebCodecs，Chrome 120+ 是验证基准。
-- 从仓库构建需要 Node.js 22+。
+- CLI 与仓库构建需要 Node.js 18.18+，推荐使用当前 LTS。
 - Three.js 不随主入口打包；使用 3D 时由宿主注入。
 - `ticktoon/compiler` 是 Node 专用编译与诊断入口，不进入浏览器运行时。
 
@@ -60,6 +60,16 @@ npm run voice -- --write
 - `narration.txt` 一行一句旁白/字幕。`npm run voice -- --write` 用内置的 Node Edge TTS 客户端（仅依赖 `ws`）生成 `assets/audio/narration/`，并替换 `timeline.json` 里的旁白和 cues。Edge 返回真实词边界，词内字符均分。`intro` 模板自带旁白；精简的 `starter` 模板音频为空，是否生成旁白由项目决定。
 
 项目模式的资源、音频和字幕配置见第 5、6 节。
+
+### 浏览器 Bundle
+
+`bundle` 是用于静态托管和浏览器分发的构建期命令。它编译单个项目或目录下的全部直接子项目，不启动 Chrome：
+
+```bash
+npx ticktoon bundle . --out site
+```
+
+输出包含 `projects.json` 索引，以及每个项目的 `projects/<name>/film.json`、`sources.json` 和复制后的素材。`film.json` 就是工作台使用的运行时数据，资源 URL 相对于托管页面的 HTML 文档。生成目录可交给任意静态托管；Node 只参与构建，不出现在最终浏览器播放器中。
 
 ### 圈注反馈
 

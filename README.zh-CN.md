@@ -29,7 +29,7 @@
 
 ## 快速开始
 
-需要 Node 22+ 和 Chrome。对 Agent 说：
+需要 Node.js 18.18+ 和 Chrome。对 Agent 说：
 
 > 执行 `npx ticktoon init my-film`。制作一个关于「主题」的 10 秒竖版视频。
 
@@ -87,11 +87,22 @@ my-film/
 | `npx ticktoon sheet [时间...]` | 生成联系表；常用参数为 `--evenly 5` 和 `--columns 3`。 |
 | `npx ticktoon render` | 渲染整片并导出 MP4；不带 `--out` 时写入 `.ticktoon/exports/<项目名>-<时间戳>.mp4`，也可用 `--out out/film.mp4` 指定路径。 |
 | `npx ticktoon compile [dir]` | 执行多文件合成编译与资源检查，不启动浏览器；`--out film.js` 可输出合成结果。 |
+| `npx ticktoon bundle [dir] --out site` | 将单个项目或项目集合打包为浏览器可分发产物；输出 `projects.json`、各项目的 `film.json`、源码清单和素材，不启动 Chrome。 |
 | `npx ticktoon feedback` | 列出未处理圈注；`--json` 输出 JSON。`resolve` / `dismiss` / `delete <id>` 处理指定圈注。 |
 | `npx ticktoon close` | 停止当前工作台并关闭宿主浏览器。 |
 | `npm run check` | 在项目内执行 TypeScript 类型检查和多文件编译。 |
 
 `shot`、`sheet`、`render`、`compile` 和 `feedback` 可用 `--project <dir>` 指定项目；在项目目录内运行时可以省略。完整参数可运行 `npx ticktoon --help` 查看。
+
+## 浏览器 Bundle
+
+使用 `bundle` 把项目集合转换成浏览器可直接加载的静态产物，无需 Node 或本地服务：
+
+```bash
+npx ticktoon bundle . --out site
+```
+
+输出包含 `projects.json`、`projects/<name>/film.json`、`projects/<name>/sources.json` 和复制后的 `assets/`。资源 URL 相对于 HTML 文档，因此可直接部署到 GitHub Pages 的项目子路径。在 CI 中构建一次，再把输出目录交给任意静态托管即可。
 
 ## 工作台
 

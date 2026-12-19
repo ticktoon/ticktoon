@@ -11,7 +11,7 @@ import { mkdir, open, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { buildFilmPayload, clearResolvedAnnotations, clearWorkbenchState, closeDetachedHeadlessBrowser, deleteAnnotation, ensureBrowser, findProject, initProject, openSession, readAnnotations, readProjectConfig, readUserSettings, readWorkbenchFile, readWorkbenchState, shutdownBrowser, updateAnnotation, writeUserSettings, writeWorkbenchState } from '../dist/host/index.js';
+import { buildFilmPayload, bundleProjects, clearResolvedAnnotations, clearWorkbenchState, closeDetachedHeadlessBrowser, deleteAnnotation, ensureBrowser, findProject, initProject, openSession, readAnnotations, readProjectConfig, readUserSettings, readWorkbenchFile, readWorkbenchState, shutdownBrowser, updateAnnotation, writeUserSettings, writeWorkbenchState } from '../dist/host/index.js';
 
 const VALUE_FLAGS = new Set(['out', 'columns', 'url', 'project', 'evenly', 'template', 'projects-root']);
 const BOOLEAN_FLAGS = new Set(['json', 'all', 'resolved', 'force', 'no-install', 'detach', 'open', 'no-open', 'status']);
@@ -104,6 +104,7 @@ function printUsage() {
     '  config [--projects-root=<目录>]  查看/设置 studio 项目下拉框扫描的父目录；传空值清除',
     '  reload                 重新编译并刷新当前工作台页面（仅附加受管 Chrome，找不到标签页则提示手动刷新）',
     '  compile [目录]         多文件合成编译与资源检查，不启动浏览器（--out 输出 JS）',
+    '  bundle [目录] --out=<目录>  将一个项目或项目集合打包成浏览器可部署的影片 Bundle，不启动 Chrome',
     '  shot   <时间...>       截若干帧为 PNG，输出到 .ticktoon/shots',
     '  sheet  [时间...]       联系表；--evenly=5 按片长等分取每段中点帧，--columns=3',
     '  render [--out=a.mp4]   渲染整片并写 MP4',
@@ -155,7 +156,7 @@ function printAccessCard(dir, film) {
 }
 
 const KNOWN_COMMANDS = new Set([
-  'init', 'workbench', 'compile', 'shot', 'sheet', 'render',
+  'init', 'workbench', 'compile', 'bundle', 'shot', 'sheet', 'render',
   'feedback', 'open', 'reload', 'close', 'config', 'help', '--help', '-h',
 ]);
 
@@ -633,6 +634,20 @@ async function main() {
       } else {
         process.stdout.write(`编译通过  ${film.width}×${film.height} · ${film.fps} fps · ${film.duration.toFixed(2)}s · ${(film.code.length / 1024).toFixed(1)} KB\n`);
       }
+      return;
+    }
+
+    case 'bundle': {
+      if (positional.length > 1) throw new Error('用法：ticktoon bundle [目录] --out=<目录>');
+      if (typeof flags.out !== 'string' || !flags.out.trim()) throw new Error('bundle 需要 --out=<目录>，例如 --out site');
+      const root = positional[0] ? path.resolve(process.cwd(), positional[0]) : process.cwd();
+      const result = await bundleProjects(root, path.resolve(process.cwd(), flags.out));
+      for (const project of result.projects) {
+        process.stdout.write(`已打包  ${project.name}  ${project.width}×${project.height} · ${project.fps} fps · ${project.duration.toFixed(2)}s\n`);
+      }
+      for (const failure of result.errors) process.stderr.write(`打包失败  ${failure.name}\n${failure.error}\n`);
+      process.stdout.write(`Bundle 目录  ${result.out}\n项目索引  ${path.join(result.out, 'projects.json')}\n`);
+      if (result.errors.length) process.exitCode = 1;
       return;
     }
 

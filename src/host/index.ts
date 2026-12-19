@@ -3,6 +3,7 @@ export * from './cdp.js';
 export * from './annotations.js';
 export * from './workbench.js';
 export * from './project.js';
+export * from './bundle.js';
 export * from './contract.js';
 export * from './receiver.js';
 export * from './scaffold.js';

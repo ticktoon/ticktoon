@@ -5,7 +5,8 @@
  * only carries the "set the time, ask the page to hand back a frame" messages.
  * No Playwright: the host needs navigation, evaluation and waits, nothing else.
  *
- * Uses the built-in WebSocket of Node 22+, so `ticktoon/host` stays dependency free.
+ * Uses the built-in WebSocket when available and falls back to `ws` on older
+ * supported Node versions (18.18+).
  */
 
 export interface CdpTargetInfo {
@@ -36,12 +37,17 @@ interface Waiter {
   timer: ReturnType<typeof setTimeout>;
 }
 
-function webSocketCtor(): WebSocketCtor {
+async function webSocketCtor(): Promise<WebSocketCtor> {
   const ctor = (globalThis as { WebSocket?: unknown }).WebSocket;
-  if (typeof ctor !== 'function') {
-    throw new Error('ticktoon/host 需要 Node 22+ 的内置 WebSocket，请升级 Node');
+  if (typeof ctor === 'function') return ctor as WebSocketCtor;
+  try {
+    const module = await import('ws');
+    const fallback = (module as { default?: unknown }).default ?? module;
+    if (typeof fallback === 'function') return fallback as WebSocketCtor;
+  } catch {
+    // Report one actionable error below instead of leaking a module-not-found stack.
   }
-  return ctor as WebSocketCtor;
+  throw new Error('当前 Node 没有内置 WebSocket，且 ws 不可用；请运行 npm install 后重试');
 }
 
 export interface EvaluateOptions {
@@ -66,8 +72,8 @@ export class CdpConnection {
     ws.addEventListener('error', () => this.failAll(new Error('CDP 连接出错')));
   }
 
-  static open(url: string, timeout = 10000): Promise<CdpConnection> {
-    const Ctor = webSocketCtor();
+  static async open(url: string, timeout = 10000): Promise<CdpConnection> {
+    const Ctor = await webSocketCtor();
     let ws: WebSocketLike;
     try {
       ws = new Ctor(url);

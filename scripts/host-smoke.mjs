@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { WebSocketServer } from 'ws';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { buildFilmPayload } from '../dist/host/project.js';
+import { bundleProjects } from '../dist/host/bundle.js';
+import { CdpConnection } from '../dist/host/cdp.js';
 import { syncProjectContract } from '../dist/host/contract.js';
 import {
   clearResolvedAnnotations,
@@ -119,7 +123,47 @@ try {
   // Calibration is compare-then-write, so a second pass changes nothing.
   assert.deepEqual(await syncProjectContract(dir), { readme: false, archived: null });
 
-  console.log('host smoke ok: timeline, model assets, asset-root boundary, annotations, contract');
+  await writeConfig({ timeline: 'timeline.json' });
+  await writeFile(path.join(dir, 'timeline.json'), JSON.stringify({ audio: [{ src: 'assets/bgm.mp3', at: 0, duration: 1 }], cues: [] }));
+  await writeFile(path.join(dir, 'film.ts'), 'export function tick(frame: number): void {}\n');
+  const bundled = await bundleProjects(dir, path.join(dir, 'site'));
+  assert.equal(bundled.errors.length, 0);
+  assert.equal(bundled.projects.length, 1);
+  const index = JSON.parse(await readFile(path.join(dir, 'site', 'projects.json'), 'utf8'));
+  assert.equal(index.projects[0].name, path.basename(dir));
+  const bundledFilm = JSON.parse(await readFile(path.join(dir, 'site', index.projects[0].film), 'utf8'));
+  assert.equal(bundledFilm.audio[0].src, `projects/${encodeURIComponent(path.basename(dir))}/assets/bgm.mp3`);
+  const manifest = JSON.parse(await readFile(path.join(dir, 'site', index.projects[0].sources), 'utf8'));
+  assert.ok(manifest.files.some((file) => file.path === 'film.ts'));
+  assert.ok(!manifest.files.some((file) => file.path.startsWith('site/')));
+  assert.deepEqual(new Uint8Array(await readFile(path.join(dir, 'site', 'projects', path.basename(dir), 'assets', 'bgm.mp3'))), new Uint8Array([1, 2, 3]));
+
+  const gallery = path.join(dir, 'gallery');
+  for (const name of ['alpha', 'beta']) {
+    const child = path.join(gallery, name);
+    await mkdir(child, { recursive: true });
+    await writeFile(path.join(child, 'ticktoon.json'), JSON.stringify({ width: 100, height: 100, fps: 30, duration: 1 }));
+    await writeFile(path.join(child, 'film.ts'), 'export function tick(frame: number): void {}\n');
+  }
+  const collection = await bundleProjects(gallery, path.join(dir, 'collection-site'));
+  assert.equal(collection.errors.length, 0);
+  assert.deepEqual(collection.projects.map((project) => project.name), ['alpha', 'beta']);
+
+  const server = createServer();
+  const sockets = new WebSocketServer({ server });
+  sockets.on('connection', (socket) => socket.on('message', (raw) => {
+    const request = JSON.parse(raw.toString());
+    socket.send(JSON.stringify({ id: request.id, result: { ok: true } }));
+  }));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const connection = await CdpConnection.open(`ws://127.0.0.1:${port}/devtools/page/test`);
+  assert.deepEqual(await connection.send('Runtime.evaluate'), { ok: true });
+  connection.close();
+  await new Promise((resolve) => sockets.close(resolve));
+  await new Promise((resolve) => server.close(resolve));
+
+  console.log('host smoke ok: timeline, model assets, asset-root boundary, annotations, contract, bundle, CDP WebSocket');
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

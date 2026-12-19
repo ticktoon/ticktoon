@@ -17,7 +17,7 @@ npx ticktoon init my-film
 ```
 
 - Rendering and export run in the browser and require Canvas and WebCodecs. Chrome 120+ is the verified baseline.
-- Building from the repository requires Node.js 22+.
+- The CLI and repository build require Node.js 18.18+; a current LTS is recommended.
 - Three.js is not bundled into the main entry; the host injects it when using 3D layers.
 - `ticktoon/compiler` is a Node-only compiler and diagnostics entry. It never enters the browser runtime.
 
@@ -60,6 +60,16 @@ npm run voice -- --write
 - `narration.txt` holds one caption per line. `npm run voice -- --write` uses the built-in Node Edge TTS client (only the `ws` transport dependency) to synthesize `assets/audio/narration/` and replace narration audio plus cues in `timeline.json`. Edge returns real word boundaries; characters inside each word are distributed evenly. The `intro` template ships a narration track; the minimal `starter` template leaves audio empty, so voice generation is optional.
 
 See sections 5 and 6 for project resources, audio, and cues.
+
+### Browser bundles
+
+`bundle` is a build-time command for static hosting and browser delivery. It compiles one project, or every direct child project under a directory, without starting Chrome:
+
+```bash
+npx ticktoon bundle . --out site
+```
+
+The output contains a `projects.json` index plus `projects/<name>/film.json`, `sources.json`, and copied assets for each project. `film.json` is the same runtime payload used by the workbench; its resource URLs are relative to the hosting HTML document. The generated directory can be deployed to any static host. Node is only needed during the build, not by the resulting browser player.
 
 ### Frame annotations
 
