@@ -204,6 +204,22 @@ async function isProjectDir(dir) {
   }
 }
 
+async function findChildProjects(dir) {
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const projects = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const child = path.join(dir, entry.name);
+    if (await isProjectDir(child)) projects.push(child);
+  }
+  return projects;
+}
+
 async function createProject(dir, flags, template) {
   const result = await initProject(dir, {
     install: flags['no-install'] !== true,
@@ -417,7 +433,8 @@ async function detachWorkbench(dir, options = {}) {
   await mkdir(stateDir, { recursive: true });
   const logPath = path.join(stateDir, 'workbench.log');
   const log = await open(logPath, 'a');
-  const args = [fileURLToPath(import.meta.url), 'workbench', ...(dir || options.projectsRoot ? ['.'] : [])];
+  const spawnArg = dir ? '.' : options.projectsRoot;
+  const args = [fileURLToPath(import.meta.url), 'workbench', ...(spawnArg ? [spawnArg] : [])];
   if (options.outDir) args.push('--out', options.outDir);
   if (options.noOpen === true) args.push('--no-open');
 
@@ -553,23 +570,19 @@ async function main() {
       }
       let dir;
       let dotProjectsRoot;
-      if (positional[0] === '.' && typeof flags.project !== 'string') {
-        const cwd = process.cwd();
-        if (await isProjectDir(cwd)) {
-          dir = cwd;
+      if (positional[0] && typeof flags.project !== 'string') {
+        const target = path.resolve(process.cwd(), positional[0]);
+        if (await isProjectDir(target)) {
+          dir = target;
         } else {
-          const entries = await readdir(cwd, { withFileTypes: true });
-          const projects = [];
-          for (const entry of entries) {
-            if (!entry.isDirectory()) continue;
-            const child = path.join(cwd, entry.name);
-            if (await isProjectDir(child)) projects.push(child);
-          }
-          if (!projects.length) {
+          const children = await findChildProjects(target);
+          if (children.length) {
+            dotProjectsRoot = target;
+          } else if (positional[0] === '.') {
             throw new Error('当前目录既不是 ticktoon 项目，也没有包含任何 ticktoon 子项目');
+          } else {
+            dir = await currentProject(flags, positional[0]);
           }
-          dotProjectsRoot = cwd;
-          dir = null;
         }
       } else {
         dir = await currentProject(flags, positional[0] ?? null);

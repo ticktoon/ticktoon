@@ -1,7 +1,7 @@
 /** Builds browser-deliverable Ticktoon project bundles without starting Chrome. */
 import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { buildFilmPayload, listProjects, readProjectConfig, type FilmPayload } from './project.js';
+import { buildFilmPayload, listProjects, packageDistDir, readProjectConfig, type FilmPayload } from './project.js';
 
 const SKIPPED_DIRS = new Set(['node_modules', '.git', '.ticktoon', 'dist', 'out', 'build', 'site']);
 const SOURCE_EXTENSIONS = new Set(['.ts', '.json', '.md', '.txt', '.css', '.html']);
@@ -11,6 +11,7 @@ export interface BundleProject {
   title: string;
   film: string;
   sources: string;
+  poster?: string;
   width: number;
   height: number;
   fps: number;
@@ -19,6 +20,7 @@ export interface BundleProject {
 
 export interface BundleResult {
   out: string;
+  runtime: string;
   projects: BundleProject[];
   errors: Array<{ name: string; error: string }>;
 }
@@ -64,6 +66,24 @@ async function collectSources(dir: string, out: string): Promise<Array<{ path: s
   return files;
 }
 
+/** Copies the browser-safe engine modules; Node-only host tools stay out. */
+async function copyRuntime(source: string, destination: string, relative = ''): Promise<void> {
+  const entries = await readdir(path.join(source, relative), { withFileTypes: true });
+  await mkdir(path.join(destination, relative), { recursive: true });
+  for (const entry of entries) {
+    const child = path.join(relative, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === 'host' || entry.name === 'compiler') continue;
+      await copyRuntime(source, destination, child);
+      continue;
+    }
+    if (!entry.isFile()) continue;
+    if (entry.name.endsWith('.map') || entry.name.endsWith('.d.ts') || entry.name === 'code-page.js') continue;
+    if (!entry.name.endsWith('.js') && entry.name !== 'ENGINE_VERSION.txt') continue;
+    await copyFile(path.join(source, child), path.join(destination, child));
+  }
+}
+
 async function copyAssets(source: string, destination: string): Promise<void> {
   let entries;
   try {
@@ -87,6 +107,11 @@ function json(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
+/** api.model() takes a literal path; point those literals at the bundled assets. */
+function rewriteModelPaths(code: string, publicDir: string): string {
+  return code.replace(/(["'`])assets\/([^"'`]+)\1/g, `$1${publicDir}/assets/$2$1`);
+}
+
 /**
  * Bundles one project or every direct child project under `root`.
  * Generated URLs are relative to the HTML document that loads the bundle.
@@ -105,7 +130,8 @@ export async function bundleProjects(root: string, out: string): Promise<BundleR
 
   await rm(output, { recursive: true, force: true });
   await mkdir(output, { recursive: true });
-  const result: BundleResult = { out: output, projects: [], errors: [] };
+  await copyRuntime(packageDistDir(import.meta.url), path.join(output, 'runtime'));
+  const result: BundleResult = { out: output, runtime: 'runtime', projects: [], errors: [] };
   for (const project of projects) {
     try {
       const config = await readProjectConfig(project.dir);
@@ -115,16 +141,26 @@ export async function bundleProjects(root: string, out: string): Promise<BundleR
       const payload: FilmPayload = await buildFilmPayload(project.dir, publicDir);
       if (payload.error || !payload.film) throw new Error(payload.error ?? '编译完成但没有返回 film');
       const film = payload.film as Record<string, unknown>;
+      if (typeof film.code === 'string') film.code = rewriteModelPaths(film.code, publicDir);
       await mkdir(destination, { recursive: true });
       await writeFile(path.join(destination, 'film.json'), json(film), 'utf8');
       const sources = await collectSources(project.dir, output);
       await writeFile(path.join(destination, 'sources.json'), json({ files: sources }), 'utf8');
       await copyAssets(path.join(project.dir, 'assets'), path.join(destination, 'assets'));
+      let poster: string | undefined;
+      for (const candidate of ['poster.jpg', 'poster.png', 'poster.webp']) {
+        const from = path.join(project.dir, candidate);
+        if (!(await exists(from))) continue;
+        await copyFile(from, path.join(destination, candidate));
+        poster = `${publicDir}/${candidate}`;
+        break;
+      }
       result.projects.push({
         name: project.name,
         title: projectTitle(sources, project.name),
         film: `${publicDir}/film.json`,
         sources: `${publicDir}/sources.json`,
+        ...(poster ? { poster } : {}),
         width: config.width,
         height: config.height,
         fps: config.fps,

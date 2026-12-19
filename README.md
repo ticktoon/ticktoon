@@ -102,7 +102,7 @@ Use `bundle` to turn a project collection into static files that a browser can l
 npx ticktoon bundle . --out site
 ```
 
-The output contains `projects.json`, `projects/<name>/film.json`, `projects/<name>/sources.json`, and copied `assets/`. Resource URLs are document-relative, so the bundle can be hosted under a GitHub Pages project path. Build once in CI, then serve the output with any static host.
+The output contains `projects.json`, `projects/<name>/film.json`, `projects/<name>/sources.json`, copied `assets/`, and a browser-ready `runtime/` directory. Resource URLs are document-relative, so the bundle can be hosted under a GitHub Pages project path. Build once in CI, then serve the output with any static host. An explicit project collection can also be opened directly with `npx ticktoon workbench films`.
 
 ## Workbench
 

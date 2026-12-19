@@ -69,7 +69,7 @@ npm run voice -- --write
 npx ticktoon bundle . --out site
 ```
 
-输出包含 `projects.json` 索引，以及每个项目的 `projects/<name>/film.json`、`sources.json` 和复制后的素材。`film.json` 就是工作台使用的运行时数据，资源 URL 相对于托管页面的 HTML 文档。生成目录可交给任意静态托管；Node 只参与构建，不出现在最终浏览器播放器中。
+输出包含 `projects.json` 索引，以及每个项目的 `projects/<name>/film.json`、`sources.json`、复制后的素材和封面图，同时生成浏览器可直接运行的 `runtime/`。`film.json` 就是工作台使用的运行时数据，资源 URL 相对于托管页面的 HTML 文档。生成目录可交给任意静态托管；Node 只参与构建，不出现在最终浏览器播放器中。
 
 ### 圈注反馈
 

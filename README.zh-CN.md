@@ -102,7 +102,7 @@ my-film/
 npx ticktoon bundle . --out site
 ```
 
-输出包含 `projects.json`、`projects/<name>/film.json`、`projects/<name>/sources.json` 和复制后的 `assets/`。资源 URL 相对于 HTML 文档，因此可直接部署到 GitHub Pages 的项目子路径。在 CI 中构建一次，再把输出目录交给任意静态托管即可。
+输出包含 `projects.json`、`projects/<name>/film.json`、`projects/<name>/sources.json`、复制后的 `assets/` 和浏览器可直接运行的 `runtime/`。资源 URL 相对于 HTML 文档，因此可直接部署到 GitHub Pages 的项目子路径。在 CI 中构建一次，再把输出目录交给任意静态托管即可。显式项目集合也可用 `npx ticktoon workbench films` 打开。
 
 ## 工作台
 

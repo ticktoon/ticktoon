@@ -69,7 +69,7 @@ See sections 5 and 6 for project resources, audio, and cues.
 npx ticktoon bundle . --out site
 ```
 
-The output contains a `projects.json` index plus `projects/<name>/film.json`, `sources.json`, and copied assets for each project. `film.json` is the same runtime payload used by the workbench; its resource URLs are relative to the hosting HTML document. The generated directory can be deployed to any static host. Node is only needed during the build, not by the resulting browser player.
+The output contains a `projects.json` index plus `projects/<name>/film.json`, `sources.json`, copied assets, poster images, and a browser-ready `runtime/` directory. `film.json` is the runtime payload used by the workbench; its resource URLs are relative to the hosting HTML document. The generated directory can be deployed to any static host. Node is only needed during the build, not by the resulting browser player.
 
 ### Frame annotations
 
