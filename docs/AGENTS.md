@@ -15,7 +15,7 @@
 | 只编译、不截图 | `npx ticktoon compile`（合成编译 + 资源检查；`--out film.js` 输出合成结果，供 CI 或上层应用接入） |
 | 刷新工作台 | `npx ticktoon reload`（改完代码后主动刷新；shot/render 也会重新编译） |
 | 全局联系表 | `npx ticktoon sheet --evenly 5 --columns 3` → 把片长等分 5 段、取每段中点，输出一张 jpg |
-| 细节截图 | `npx ticktoon shot 0.5 3 7.5` → `.ticktoon/shots/*.jpg`（用户点名要某个时间点的全尺寸画面时才用；JPEG q0.92，需要无损加 `--png`） |
+| 细节截图 | `npx ticktoon shot 0.5 3 7.5` → `.ticktoon/shots/*.jpg`（只用于用户点名某个时间点或排查具体问题，不用于日常自检；JPEG q0.92，需要无损加 `--png`） |
 | 出片 | `npx ticktoon render`（仅用户明确要求导出 MP4 时；默认由用户在工作台点导出按钮）。不带 `--out` 时落到 `.ticktoon/exports/<项目名>-<时间戳>.mp4` |
 | 生成旁白/字幕 | `npm run voice -- --write`（读 `narration.txt`） |
 | 读圈注 | `npx ticktoon feedback --json`；改完用 `feedback resolve <id>`，决定不改用 `dismiss <id>`，确认要删才用 `delete <id>` |
@@ -25,11 +25,12 @@
 
 ### 视觉自检
 
-每轮视觉修改只出一张联系表：看图、改、出预览。不要拿全尺寸帧逐张来回核对。
+写完或改完影片，跑一次联系表看整张图，然后直接收尾。
 
-1. 运行 `npx ticktoon sheet --evenly 5 --columns 3`，用 Read 看整张图。构图、节奏、场景衔接、字幕位置都在这一层判断，480px 宽的格子够用。要指定时间点时传时间：`npx ticktoon sheet 0 2 4 6 8 --columns 3`。
-2. 按图上看到的问题直接改。一轮先定一个「基准帧」，把调色盘和版式敲死，再抽查其他时间点；纯数值调整（字号、坐标、透明度）不必每改一次就出图。
-3. 改完运行 `npx ticktoon reload`，把预览交给用户（交付规则见「工作台使用边界」）。下一轮再从第 1 步开始。
+1. 运行 `npx ticktoon sheet --evenly 5 --columns 3`，用 Read 看整张图。要指定时间点时在同一次调用里传：`npx ticktoon sheet 0 2 4 6 8 --columns 3`。
+2. 有没有明显问题（文字溢出、黑帧、元素错位、字幕被裁、时间点对不上等）、要不要修、怎么修，都由你自己判断；没有规则清单。
+3. 修完不再出图复核，直接运行 `npx ticktoon reload`，按「工作台使用边界」把预览交给用户。不要为“再看看”反复出 sheet，也不要逐张跑 `npx ticktoon shot` 核对。`shot` 只留给用户点名的时间点或排查具体问题。
+4. 之后的修改由用户在工作台的文字反馈或圈注驱动，按「圈注反馈」流程处理；不要自己再开一轮自检。
 
 ### 命令运行环境
 
@@ -66,7 +67,7 @@
 
 ### 工作台使用边界
 
-- 默认交付 Studio 预览而不是直接出 MP4：每轮自检（出一张 `sheet`）后按上面的工作台规则把预览交给用户，由用户在工作台查看、圈注并自行点击导出按钮导出。只有用户明确要求导出 MP4 时，才运行 `npx ticktoon render`；默认产物在 `.ticktoon/exports/`，用户指定了文件名才加 `--out`。
+- 默认交付 Studio 预览而不是直接出 MP4：完成上面的一次 `sheet` 自检后按工作台规则把预览交给用户，由用户在工作台查看、圈注并自行点击导出按钮导出。只有用户明确要求导出 MP4 时，才运行 `npx ticktoon render`；默认产物在 `.ticktoon/exports/`，用户指定了文件名才加 `--out`。
 - 提供预览或圈注前，先运行 `npx ticktoon workbench --status`；若 `url` 显示的不是当前项目，用 `npx ticktoon workbench .` 原地切换。`active=false` 时用宿主托管的后台任务运行 `npx ticktoon workbench . --no-open`（绑定固定端口 3473、占用顺延），把打印的 URL 文本交给用户，不代开面板；不要把存活寄托在 `--detach` 上。
 - 地址以 `--status` 或命令输出为准；工作台用固定端口 3473，重启后通常不变（被占用会顺延）。
 - **导出后不要执行 `npx ticktoon close`，也不要主动停止后台工作台**；只有用户明确要求关闭或排查故障时才关闭。
