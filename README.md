@@ -49,7 +49,7 @@ my-film/
 ├─ film.ts              # single film entry
 ├─ scenes/              # ordinary drawing functions that organize visuals over time
 ├─ assets/              # images, fonts, audio, video, GLB, data
-├─ ticktoon.json        # dimensions, fps, duration, resource declarations
+├─ ticktoon.json        # dimensions, fps, duration, resources, optional title/author/description
 ├─ timeline.json        # file audio and subtitle cues
 └─ README.md            # generated; points at the engine's authoring contract
 ```
@@ -83,7 +83,7 @@ There is no scene lifecycle, page entry convention, or standalone frontend app. 
 | `npx ticktoon workbench [dir]` | Open or reuse the Studio showing `dir`; use `.` to open the current project, or list its child projects when the current directory is a project collection; see [Workbench](#workbench). |
 | `npx ticktoon config [--projects-root=<dir>]` | Show or set the parent folder the Studio project picker scans; see [Workbench](#workbench). |
 | `npx ticktoon reload` | Recompile and refresh the active workbench after editing. |
-| `npx ticktoon shot <times...>` | Capture PNGs at the specified times into `.ticktoon/shots/`. |
+| `npx ticktoon shot <times...>` | Capture JPEG frames (q0.92) at the specified times into `.ticktoon/shots/`; add `--png` for lossless. |
 | `npx ticktoon sheet [times...]` | Build a contact sheet; common options are `--evenly 5` and `--columns 3`. |
 | `npx ticktoon render` | Render the full film to MP4; without `--out` it writes `.ticktoon/exports/<project>-<timestamp>.mp4`, or pass `--out out/film.mp4` to choose the path. |
 | `npx ticktoon compile [dir]` | Run multi-file compilation and resource checks without launching a browser; `--out film.js` writes the bundled result. |
@@ -107,14 +107,14 @@ The output contains `projects.json`, `projects/<name>/film.json`, `projects/<nam
 ## Workbench
 
 <p align="center">
-  <a href="https://ticktoon.github.io/ticktoon/homepage/">
+  <a href="https://ticktoon.github.io/">
     <img src="https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon_studio.jpg" alt="Ticktoon workbench screenshot" width="100%">
   </a>
 </p>
 
 <p align="center"><sub>Ticktoon workbench</sub></p>
 
-The browser editor: playback, timeline, annotations, MP4 export. Every project shares one long-lived Studio, and switching projects never closes it.
+The browser editor: playback, timeline, annotations, cover picker, MP4 export. Every project shares one long-lived Studio, and switching projects never closes it. The Overview panel shows the project folder path (click to copy), and **Set current frame as cover** writes `poster.jpg` into the project root, which `bundle` then ships to the gallery.
 
 | Command | Purpose |
 | --- | --- |

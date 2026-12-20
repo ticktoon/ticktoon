@@ -24,6 +24,8 @@ const errorLabel = document.getElementById('error') as HTMLSpanElement;
 const projectSelect = document.getElementById('project-select') as HTMLSelectElement;
 /** Served project folder name; used to name exports after the project. */
 let projectName = '';
+/** Served project folder path; shown in Overview so it can be copied. */
+let projectDir = '';
 const reloadButton = document.getElementById('reload') as HTMLButtonElement;
 const localeButton = document.getElementById('locale') as HTMLButtonElement;
 const diagnosticsLabel = document.getElementById('diagnostics') as HTMLPreElement;
@@ -66,6 +68,8 @@ const infoAudio = document.getElementById('info-audio') as HTMLSpanElement;
 const infoCues = document.getElementById('info-cues') as HTMLSpanElement;
 const infoAnnotations = document.getElementById('info-annotations') as HTMLSpanElement;
 const infoResources = document.getElementById('info-resources') as HTMLSpanElement;
+const infoProject = document.getElementById('info-project') as HTMLButtonElement;
+const setCoverButton = document.getElementById('set-cover') as HTMLButtonElement;
 
 type Locale = 'en' | 'zh';
 type Vars = Record<string, string | number>;
@@ -93,9 +97,15 @@ const en = {
   'side.title': 'Studio',
   'action.annotate': 'Annotate changes',
   'action.saveFrame': 'Save frame',
+  'action.setCover': 'Set current frame as cover',
+  'action.setCoverReplace': 'Replace {file} with this frame',
   'action.export': 'Export MP4',
   'action.reload': 'Reload',
   'status.reloading': 'Recompiling…',
+  'status.savedTo': 'Saved to {path}',
+  'status.coverSaved': 'Cover saved to {path}',
+  'status.coverConfirm': '{file} already exists — click again to replace it',
+  'status.projectCopied': 'Project path copied',
   'tab.overview': 'Overview',
   'tab.audio': 'Audio',
   'tab.cues': 'Captions',
@@ -110,6 +120,9 @@ const en = {
   'info.cues': 'Captions',
   'info.annotations': 'Annotations',
   'info.resources': 'Cache',
+  'info.project': 'Project',
+  'info.projectCopy': 'Copy project folder path',
+  'info.projectCopyFailed': 'Could not copy the path — select it and press Ctrl+C',
   'annotation.title': 'Annotations',
   'annotation.showResolved': 'Show resolved',
   'annotation.placeholder': 'Describe what should change, e.g. move the title 40px right',
@@ -179,9 +192,15 @@ const zh: Record<MessageKey, string> = {
   'side.title': '工作台',
   'action.annotate': '圈注修改点',
   'action.saveFrame': '保存当前帧',
+  'action.setCover': '把当前帧设为封面',
+  'action.setCoverReplace': '用当前帧替换 {file}',
   'action.export': '导出 MP4',
   'action.reload': '重新加载',
   'status.reloading': '重新编译中…',
+  'status.savedTo': '已保存到 {path}',
+  'status.coverSaved': '封面已保存到 {path}',
+  'status.coverConfirm': '{file} 已存在，再点一次替换',
+  'status.projectCopied': '已复制项目目录路径',
   'tab.overview': '概览',
   'tab.audio': '音频',
   'tab.cues': '字幕',
@@ -196,6 +215,9 @@ const zh: Record<MessageKey, string> = {
   'info.cues': '字幕',
   'info.annotations': '圈注',
   'info.resources': '缓存',
+  'info.project': '项目',
+  'info.projectCopy': '复制项目目录路径',
+  'info.projectCopyFailed': '复制失败，请选中路径后按 Ctrl+C',
   'annotation.title': '圈注',
   'annotation.showResolved': '显示已处理',
   'annotation.placeholder': '描述要改什么，例如：标题应该再往右 40px',
@@ -308,7 +330,7 @@ interface SaveFilePicker {
   (options: {
     suggestedName?: string;
     types?: Array<{ description?: string; accept: Record<string, string[]> }>;
-  }): Promise<{ createWritable(): Promise<WritableFile> }>;
+  }): Promise<{ name: string; createWritable(): Promise<WritableFile> }>;
 }
 
 interface ReadyState {
@@ -437,6 +459,9 @@ let statusState: { key: MessageKey; vars: Vars | undefined } = {
 function setStatus(key: MessageKey, vars?: Vars): void {
   statusState = { key, vars };
   statusLabel.textContent = t(key, vars);
+  // The label truncates to protect the top bar; the tooltip keeps the full
+  // text (saved paths, cover paths) readable.
+  statusLabel.title = statusLabel.textContent;
 }
 
 function applyStaticStrings(): void {
@@ -452,6 +477,10 @@ function applyStaticStrings(): void {
   for (const element of document.querySelectorAll<HTMLElement>('[data-i18n-aria-label]')) {
     const key = element.dataset.i18nAriaLabel as MessageKey | undefined;
     if (key) element.setAttribute('aria-label', t(key));
+  }
+  for (const element of document.querySelectorAll<HTMLElement>('[data-i18n-title]')) {
+    const key = element.dataset.i18nTitle as MessageKey | undefined;
+    if (key) element.title = t(key);
   }
 }
 
@@ -491,6 +520,7 @@ function setControlsEnabled(enabled: boolean): void {
   seekInput.disabled = !enabled || annotating;
   annotateButton.disabled = !enabled || exporting || annotating;
   saveFrameButton.disabled = !enabled || exporting || annotating;
+  setCoverButton.disabled = !enabled || exporting || annotating;
   exportButton.disabled = !enabled || exporting || annotating;
   annotationSaveButton.disabled = !annotating || annotationStrokes.length === 0;
   annotationCancelButton.disabled = !annotating;
@@ -622,6 +652,10 @@ function updateOverview(): void {
   const open = annotationStore.items.filter((item) => item.status === 'open').length;
   const frame = player?.frameAt(currentTime) ?? 0;
   const resources = player?.resourceStats();
+  // Zero-width spaces after each separator give the browser break points at
+  // folder boundaries; without them a long path wraps mid-name.
+  infoProject.textContent = projectDir ? projectDir.replace(/([\\/])/g, '$1\u200b') : '—';
+  infoProject.disabled = !projectDir;
   infoSize.textContent = `${runtime.width}×${runtime.height}`;
   infoFps.textContent = `${runtime.fps} fps`;
   infoDuration.textContent = `${runtime.duration.toFixed(2)} s`;
@@ -913,6 +947,34 @@ function copyFallback(text: string): boolean {
   }
 }
 
+/**
+ * Copies the project folder path. The page only ever learns the absolute path
+ * from the host, so this is the one place an author can grab it without
+ * digging through the shell's `pwd`.
+ */
+async function copyProjectPath(): Promise<void> {
+  if (!projectDir) return;
+  let copied = false;
+  try {
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(projectDir);
+      copied = true;
+    }
+  } catch {
+    copied = false;
+  }
+  if (!copied) copied = copyFallback(projectDir);
+  if (!copied) {
+    showActionError(new Error(t('info.projectCopyFailed')));
+    return;
+  }
+  infoProject.dataset.state = 'copied';
+  setStatus('status.projectCopied');
+  setTimeout(() => {
+    delete infoProject.dataset.state;
+  }, 1600);
+}
+
 function renderAnnotationGuide(): void {
   const expanded = annotationGuide.classList.contains('expanded');
   annotationExpandButton.textContent = expanded ? t('annotation.collapse') : t('annotation.expand');
@@ -967,6 +1029,12 @@ function copyAnnotationInstruction(): void {
 
 function updateUi(): void {
   if (!runtime) return;
+  // A repaint means the visible frame may have changed, so a pending
+  // "replace the cover?" confirmation no longer refers to what is on screen.
+  if (pendingCoverFile) {
+    pendingCoverFile = null;
+    renderCoverLabel();
+  }
   seekInput.max = String(runtime.duration);
   seekInput.value = String(currentTime);
   timeLabel.textContent = `${formatTime(currentTime)} / ${formatTime(runtime.duration)}`;
@@ -1090,14 +1158,16 @@ function savePicker(): SaveFilePicker | undefined {
 }
 
 function fileTypes(type: string, extension: string): Array<{ description: string; accept: Record<string, string[]> }> {
-  return [{ description: type === 'image/png' ? 'PNG image' : 'MP4 video', accept: { [type]: [extension] } }];
+  const description = type === 'image/png' ? 'PNG image' : type === 'image/jpeg' ? 'JPEG image' : 'MP4 video';
+  return [{ description, accept: { [type]: [extension] } }];
 }
 
-async function saveBlob(blob: Blob, name: string, type: string, extension: string): Promise<void> {
+/** Writes `blob` and resolves to the name the bytes landed under. */
+async function saveBlob(blob: Blob, name: string, type: string, extension: string): Promise<string> {
   const picker = savePicker();
   if (!picker) {
     downloadBlob(blob, name);
-    return;
+    return name;
   }
   const handle = await picker({ suggestedName: name, types: fileTypes(type, extension) });
   const writable = await handle.createWritable();
@@ -1110,6 +1180,7 @@ async function saveBlob(blob: Blob, name: string, type: string, extension: strin
     await writable.abort?.().catch(() => {});
     throw error;
   }
+  return handle.name;
 }
 
 async function saveStream(stream: ReadableStream<Uint8Array>, handle: { createWritable(): Promise<WritableFile> }): Promise<void> {
@@ -1129,20 +1200,110 @@ async function saveStream(stream: ReadableStream<Uint8Array>, handle: { createWr
   }
 }
 
+/**
+ * JPEG quality for both "Save frame" and "Set as cover", matching
+ * `SHOT_QUALITY` in `src/host/session.ts`: a 1080p frame lands around 200 KB
+ * with no visible loss, and the Studio and `npx ticktoon shot` must produce
+ * the same-looking file for the same frame.
+ */
+const FRAME_QUALITY = 0.92;
+
+/** Encodes the currently displayed frame. */
+function encodeFrame(): Promise<Blob> {
+  return new Promise<Blob>((resolve, reject) => {
+    const canvas = player?.canvas;
+    if (!canvas) {
+      reject(new Error('No frame to encode yet'));
+      return;
+    }
+    canvas.toBlob(
+      (value) => (value ? resolve(value) : reject(new Error('Could not encode the current frame'))),
+      'image/jpeg',
+      FRAME_QUALITY,
+    );
+  });
+}
+
 async function saveFrame(): Promise<void> {
   if (!player || annotating) return;
   const token = await acquireLock();
   try {
     pause();
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      player?.canvas.toBlob((value) => (value ? resolve(value) : reject(new Error('Could not encode the current frame'))), 'image/png');
-    });
+    const blob = await encodeFrame();
     const frame = player.frameAt(currentTime);
-    await saveBlob(blob, `frame-${frame}.png`, 'image/png', '.png');
+    const saved = await saveBlob(blob, `frame-${frame}.jpg`, 'image/jpeg', '.jpg');
+    setStatus('status.savedTo', { path: saved });
   } catch (error) {
     if (!(error instanceof DOMException && error.name === 'AbortError')) showActionError(error);
   } finally {
     releaseLock(token);
+  }
+}
+
+/**
+ * Name of a cover already in the project, after the page reported one. Any
+ * repaint or project switch clears it: the confirmation belongs to one frame.
+ */
+let pendingCoverFile: string | null = null;
+
+function renderCoverLabel(): void {
+  setCoverButton.textContent = pendingCoverFile
+    ? t('action.setCoverReplace', { file: pendingCoverFile })
+    : t('action.setCover');
+}
+
+/** POSTs raw JPEG bytes; the server writes `<project>/poster.jpg`. */
+async function postCover(blob: Blob, overwrite: boolean): Promise<{
+  status: number;
+  ok: boolean;
+  file?: string;
+  path?: string;
+  error?: string;
+}> {
+  const response = await fetch(`/poster${overwrite ? '?overwrite=1' : ''}`, {
+    method: 'POST',
+    headers: { 'content-type': 'image/jpeg' },
+    body: blob,
+  });
+  const body = await response.json().catch(() => ({})) as { ok?: boolean; file?: string; path?: string; error?: string };
+  return {
+    status: response.status,
+    ok: response.ok && body.ok === true,
+    ...(body.file !== undefined ? { file: body.file } : {}),
+    ...(body.path !== undefined ? { path: body.path } : {}),
+    ...(body.error !== undefined ? { error: body.error } : {}),
+  };
+}
+
+async function setCover(): Promise<void> {
+  if (!player || !projectDir || annotating || exporting) return;
+  const token = await acquireLock();
+  const overwrite = pendingCoverFile !== null;
+  pendingCoverFile = null;
+  try {
+    pause();
+    const blob = await encodeFrame();
+    const result = await postCover(blob, overwrite);
+    // 409 is the server refusing to overwrite a hand-picked cover: turn the
+    // button into a confirmation instead of spending a modal dialog on it.
+    if (result.status === 409) {
+      pendingCoverFile = result.file ?? 'poster.jpg';
+      renderCoverLabel();
+      setStatus('status.coverConfirm', { file: pendingCoverFile });
+      return;
+    }
+    if (!result.ok) throw new Error(result.error ?? `HTTP ${result.status}`);
+    renderCoverLabel();
+    setStatus('status.coverSaved', { path: result.path ?? '' });
+    setCoverButton.dataset.state = 'success';
+    setTimeout(() => {
+      delete setCoverButton.dataset.state;
+    }, 2000);
+  } catch (error) {
+    if (!(error instanceof DOMException && error.name === 'AbortError')) showActionError(error);
+  } finally {
+    releaseLock(token);
+    setControlsEnabled(player !== null);
   }
 }
 
@@ -1345,6 +1506,7 @@ async function loadFilm(preserveTime: boolean): Promise<ReadyState> {
   if (payload.needProject) {
     emptyStudio = true;
     projectName = '';
+    projectDir = '';
     setStatus(projectCount === 0 ? 'status.noProjects' : 'status.chooseProject');
     errorLabel.textContent = '';
     errorLabel.title = '';
@@ -1360,6 +1522,7 @@ async function loadFilm(preserveTime: boolean): Promise<ReadyState> {
   // Keep the picker in sync with the film the server is actually serving. The
   // server injects `dir` on every payload, including compile errors.
   projectName = payload.name ?? '';
+  projectDir = payload.dir ?? '';
   if (payload.dir) {
     const option = Array.from(projectSelect.options).find((item) => item.value === payload.dir);
     if (option) projectSelect.value = payload.dir;
@@ -1539,6 +1702,12 @@ annotationExpandButton.addEventListener('click', () => {
 showResolvedInput.addEventListener('change', renderAnnotations);
 saveFrameButton.addEventListener('click', () => {
   void saveFrame();
+});
+setCoverButton.addEventListener('click', () => {
+  void setCover();
+});
+infoProject.addEventListener('click', () => {
+  void copyProjectPath();
 });
 exportButton.addEventListener('click', () => {
   void exportCurrent();

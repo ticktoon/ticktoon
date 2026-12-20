@@ -1,14 +1,43 @@
 /** Builds browser-deliverable Ticktoon project bundles without starting Chrome. */
 import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { buildFilmPayload, listProjects, packageDistDir, readProjectConfig, type FilmPayload } from './project.js';
+import { buildFilmPayload, listProjects, packageDistDir, readProjectConfig, type FilmPayload, type ProjectConfig } from './project.js';
 
 const SKIPPED_DIRS = new Set(['node_modules', '.git', '.ticktoon', 'dist', 'out', 'build', 'site']);
-const SOURCE_EXTENSIONS = new Set(['.ts', '.json', '.md', '.txt', '.css', '.html']);
+/**
+ * Files that cannot be shown as text. Everything else is read as UTF-8; these are
+ * listed in `sources.json` by path and size only, so the gallery tree can show the
+ * whole project instead of hiding half of it.
+ */
+const BINARY_EXTENSIONS = new Set([
+  '.mp4', '.webm', '.mov', '.m4v', '.ogv',
+  '.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac',
+  '.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.ico', '.bmp',
+  '.woff', '.woff2', '.ttf', '.otf',
+  '.wasm', '.bin', '.zip', '.gz', '.pdf',
+]);
+/** Past this a "text" file is a data dump, not something to read in a side panel. */
+const MAX_TEXT_BYTES = 256 * 1024;
+/** Cover file name shared with the Studio's "set as cover" writer in `receiver.ts`. */
+const POSTER_FILE = 'poster.jpg';
+
+export interface SourceEntry {
+  /** POSIX-style path relative to the project root. */
+  path: string;
+  /** UTF-8 contents; omitted for binary files, which the gallery only lists. */
+  content?: string;
+  size: number;
+  /** True when the file cannot be shown as text. */
+  binary?: boolean;
+}
 
 export interface BundleProject {
   name: string;
   title: string;
+  /** Free-text credit from `ticktoon.json`; omitted when unset. */
+  author?: string;
+  /** One-line blurb from `ticktoon.json`; omitted when unset. */
+  description?: string;
   film: string;
   sources: string;
   poster?: string;
@@ -37,15 +66,33 @@ async function isProject(dir: string): Promise<boolean> {
   return exists(path.join(dir, 'ticktoon.json'));
 }
 
-function projectTitle(files: Array<{ path: string; content: string }>, fallback: string): string {
-  const readme = files.find((file) => /^readme\.md$/i.test(file.path));
-  if (!readme) return fallback;
-  const heading = readme.content.split(/\r?\n/).find((line) => /^#\s+/.test(line));
-  return heading ? heading.replace(/^#\s+/, '').trim() || fallback : fallback;
+/**
+ * Gallery title: the authored `title` from `ticktoon.json`, otherwise the
+ * folder name read as a phrase (`cinematic-demo` → `Cinematic Demo`).
+ *
+ * The README heading is deliberately not used. `contract.ts` rewrites
+ * `README.md` on every compile from the same shared template, so its H1 is
+ * identical in every project and would title the whole gallery "ticktoon 项目".
+ */
+function projectTitle(config: ProjectConfig, name: string): string {
+  const authored = config.title?.trim();
+  if (authored) return authored;
+  const derived = name
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/(^|\s)(\p{Ll})/gu, (_, lead: string, letter: string) => lead + letter.toUpperCase());
+  return derived || name;
 }
 
-async function collectSources(dir: string, out: string): Promise<Array<{ path: string; content: string }>> {
-  const files: Array<{ path: string; content: string }> = [];
+/**
+ * Every file under the project, minus build output and `node_modules`.
+ * Text files carry their contents; binary ones are listed with a size and a
+ * `binary` flag so the gallery can grey them out instead of offering a click
+ * that would show mojibake.
+ */
+async function collectSources(dir: string, out: string): Promise<SourceEntry[]> {
+  const files: SourceEntry[] = [];
   async function walk(relative: string): Promise<void> {
     const current = path.join(dir, relative);
     const entries = await readdir(current, { withFileTypes: true });
@@ -55,10 +102,23 @@ async function collectSources(dir: string, out: string): Promise<Array<{ path: s
       if (absolute === out || absolute.startsWith(out + path.sep)) continue;
       if (entry.isDirectory()) {
         if (!SKIPPED_DIRS.has(entry.name)) await walk(child);
-      } else if (entry.isFile() && SOURCE_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
-        if (entry.name.toLowerCase().endsWith('.d.ts')) continue;
-        files.push({ path: child.replace(/\\/g, '/'), content: await readFile(absolute, 'utf8') });
+        continue;
       }
+      if (!entry.isFile()) continue;
+      if (entry.name.toLowerCase().endsWith('.d.ts')) continue;
+      const info = await stat(absolute);
+      const filePath = child.replace(/\\/g, '/');
+      if (BINARY_EXTENSIONS.has(path.extname(entry.name).toLowerCase()) || info.size > MAX_TEXT_BYTES) {
+        files.push({ path: filePath, size: info.size, binary: true });
+        continue;
+      }
+      const buffer = await readFile(absolute);
+      // Unknown extension that is not valid text either (NUL bytes give it away).
+      if (buffer.includes(0)) {
+        files.push({ path: filePath, size: info.size, binary: true });
+        continue;
+      }
+      files.push({ path: filePath, size: info.size, content: buffer.toString('utf8') });
     }
   }
   await walk('');
@@ -148,16 +208,16 @@ export async function bundleProjects(root: string, out: string): Promise<BundleR
       await writeFile(path.join(destination, 'sources.json'), json({ files: sources }), 'utf8');
       await copyAssets(path.join(project.dir, 'assets'), path.join(destination, 'assets'));
       let poster: string | undefined;
-      for (const candidate of ['poster.jpg', 'poster.png', 'poster.webp']) {
-        const from = path.join(project.dir, candidate);
-        if (!(await exists(from))) continue;
-        await copyFile(from, path.join(destination, candidate));
-        poster = `${publicDir}/${candidate}`;
-        break;
+      const posterFile = path.join(project.dir, POSTER_FILE);
+      if (await exists(posterFile)) {
+        await copyFile(posterFile, path.join(destination, POSTER_FILE));
+        poster = `${publicDir}/${POSTER_FILE}`;
       }
       result.projects.push({
         name: project.name,
-        title: projectTitle(sources, project.name),
+        title: projectTitle(config, project.name),
+        ...(config.author ? { author: config.author } : {}),
+        ...(config.description ? { description: config.description } : {}),
         film: `${publicDir}/film.json`,
         sources: `${publicDir}/sources.json`,
         ...(poster ? { poster } : {}),

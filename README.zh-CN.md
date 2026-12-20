@@ -49,7 +49,7 @@ my-film/
 ├─ film.ts              # 唯一影片入口
 ├─ scenes/              # 普通绘制函数，按时间组织画面
 ├─ assets/              # 图片、字体、音频、视频、GLB、数据
-├─ ticktoon.json        # 尺寸、fps、时长、资源声明
+├─ ticktoon.json        # 尺寸、fps、时长、资源声明，可选 title/author/description
 ├─ timeline.json        # 文件音频与字幕 cues
 └─ README.md            # 生成物，指向引擎里的创作契约
 ```
@@ -83,7 +83,7 @@ my-film/
 | `npx ticktoon workbench [dir]` | 打开或复用 Studio 并显示 `dir`；传 `.` 时打开当前项目，若当前目录是项目集合则列出全部子项目；详见[工作台](#工作台)。 |
 | `npx ticktoon config [--projects-root=<目录>]` | 查看或设置 Studio 项目下拉框扫描的父目录；详见[工作台](#工作台)。 |
 | `npx ticktoon reload` | 重新编译并刷新当前工作台；修改代码后使用。 |
-| `npx ticktoon shot <时间...>` | 截取指定时间的 PNG，写入 `.ticktoon/shots/`。 |
+| `npx ticktoon shot <时间...>` | 截取指定时间的 JPEG（q0.92）帧，写入 `.ticktoon/shots/`；加 `--png` 输出无损。 |
 | `npx ticktoon sheet [时间...]` | 生成联系表；常用参数为 `--evenly 5` 和 `--columns 3`。 |
 | `npx ticktoon render` | 渲染整片并导出 MP4；不带 `--out` 时写入 `.ticktoon/exports/<项目名>-<时间戳>.mp4`，也可用 `--out out/film.mp4` 指定路径。 |
 | `npx ticktoon compile [dir]` | 执行多文件合成编译与资源检查，不启动浏览器；`--out film.js` 可输出合成结果。 |
@@ -106,10 +106,10 @@ npx ticktoon bundle . --out site
 
 ## 工作台
 
-浏览器里的编辑器：播放、时间轴、圈注、导出 MP4。所有项目共用同一个常驻 Studio，切换项目不会关闭它。
+浏览器里的编辑器：播放、时间轴、圈注、封面、导出 MP4。所有项目共用同一个常驻 Studio，切换项目不会关闭它。概览面板会显示项目目录路径（点击即复制）；「把当前帧设为封面」会把当前画面写成项目根的 `poster.jpg`，`bundle` 打包时直接带到 gallery 里。
 
 <p align="center">
-  <a href="https://ticktoon.github.io/ticktoon/homepage/">
+  <a href="https://ticktoon.github.io/">
     <img src="https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon_studio.jpg" alt="Ticktoon 工作台截图" width="100%">
   </a>
 </p>

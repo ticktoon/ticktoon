@@ -37,7 +37,6 @@ src/
   io/export.ts             浏览器 MP4 导出循环
   compiler/                Node-only TypeScript 打包、QA、source map 定位
 workbench/                 项目工作台页面与构建入口
-homepage/                  静态官网与演示媒体
 templates/                 共享脚手架 + starter/intro 模板覆盖层
 ```
 

@@ -38,6 +38,14 @@ export interface ProjectConfig {
   /** Project-relative path to the timeline file, e.g. "timeline.json". */
   timeline?: string;
   resources?: ResourceDeclaration[];
+  /**
+   * Hand-written presentation metadata. Only galleries read these: the film
+   * itself never renders them, and a project without them still works.
+   * `title` falls back to the folder name read as a phrase.
+   */
+  title?: string;
+  author?: string;
+  description?: string;
 }
 
 /** One file-audio event as authored in timeline.json. Duration defaults to the film end. */
@@ -140,6 +148,17 @@ export async function readProjectConfig(dir: string): Promise<ProjectConfig> {
   if (config.timeline !== undefined && (typeof config.timeline !== 'string' || !config.timeline.trim())) {
     throw new Error(`${CONFIG_FILE} 的 timeline 必须是文件路径字符串`);
   }
+  for (const key of ['title', 'author', 'description'] as const) {
+    if (config[key] !== undefined && typeof config[key] !== 'string') {
+      throw new Error(`${CONFIG_FILE} 的 ${key} 必须是字符串`);
+    }
+  }
+  // Blank means "not written yet" rather than an empty label: templates ship
+  // these fields empty so authors can see them and fill them in.
+  const text = (value: string | undefined): string | undefined => {
+    const trimmed = value?.trim();
+    return trimmed ? trimmed : undefined;
+  };
   return {
     width: config.width as number,
     height: config.height as number,
@@ -150,6 +169,9 @@ export async function readProjectConfig(dir: string): Promise<ProjectConfig> {
     ...(config.entry ? { entry: config.entry } : {}),
     ...(config.timeline ? { timeline: config.timeline } : {}),
     ...(Array.isArray(config.resources) ? { resources: config.resources } : {}),
+    ...(text(config.title) ? { title: text(config.title) as string } : {}),
+    ...(text(config.author) ? { author: text(config.author) as string } : {}),
+    ...(text(config.description) ? { description: text(config.description) as string } : {}),
   };
 }
 

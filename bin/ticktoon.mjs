@@ -105,7 +105,7 @@ function printUsage() {
     '  reload                 重新编译并刷新当前工作台页面（仅附加受管 Chrome，找不到标签页则提示手动刷新）',
     '  compile [目录]         多文件合成编译与资源检查，不启动浏览器（--out 输出 JS）',
     '  bundle [目录] --out=<目录>  将一个项目或项目集合打包成浏览器可部署的影片 Bundle，不启动 Chrome',
-    '  shot   <时间...>       截若干帧为 PNG，输出到 .ticktoon/shots',
+    '  shot   <时间...>       截若干帧为 JPEG（--png 改无损），输出到 .ticktoon/shots',
     '  sheet  [时间...]       联系表；--evenly=5 按片长等分取每段中点帧，--columns=3',
     '  render [--out=a.mp4]   渲染整片并写 MP4',
     '  feedback [--json]      列出未处理圈注；resolve/dismiss/delete <id>',
@@ -143,7 +143,7 @@ function printAccessCard(dir, film) {
     "  GLB：api.model('assets/glb/scene.glb', opts) 直接传路径，无需 resources 声明",
     '',
     '  npm run check                       类型 + 多文件合成编译，不启动浏览器',
-    '  npx ticktoon shot 0.5 3 7.5         自查，出 PNG',
+    '  npx ticktoon shot 0.5 3 7.5         自查，出 JPEG（--png 改无损）',
     '  npx ticktoon sheet --evenly 5 --columns 3',
     '  npx ticktoon render --out out/film.mp4',
     '  npx ticktoon reload                改完代码后主动刷新编辑器',
@@ -666,11 +666,12 @@ async function main() {
 
     case 'shot': {
       const times = parseTimes(positional);
+      const format = flags.png === true ? 'png' : 'jpeg';
       const dir = await currentProject(flags);
       if (!dir && !urlOf(flags)) throw missingProjectError();
       const session = await openSession({ reuseWorkbench: false, headless: true, ...(dir ? { project: dir } : {}), ...(urlOf(flags) ? { url: urlOf(flags) } : {}), ...(outDir ? { outDir } : {}) });
       try {
-        const shots = await session.capture(times);
+        const shots = await session.capture(times, undefined, format);
         for (const shot of shots) {
           process.stdout.write(`${shot.time.toFixed(3)}s  ${shot.path}  ${shot.width}x${shot.height}  ${formatBytes(shot.bytes)}  ${shot.pageMs}ms\n`);
         }

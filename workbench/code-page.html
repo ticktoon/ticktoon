@@ -116,6 +116,9 @@
       #status {
         color: #93A5B4;
         white-space: nowrap;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       #side-actions button,
       #controls button {
@@ -332,6 +335,66 @@
         text-align: right;
         word-break: break-all;
         font-variant-numeric: tabular-nums;
+      }
+      /* The project path doubles as a copy button: the folder is the one thing
+         an author needs outside the Studio (to run npx ticktoon there). */
+      .info-copy {
+        max-width: 72%;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: #E9F1F7;
+        font: inherit;
+        text-align: right;
+        word-break: normal;
+        overflow-wrap: anywhere;
+        cursor: copy;
+      }
+      .info-copy:hover {
+        text-decoration: underline;
+      }
+      .info-copy::after {
+        content: '⧉';
+        margin-left: 6px;
+        color: #627789;
+      }
+      .info-copy[data-state="copied"] {
+        color: #42E9F5;
+      }
+      .info-copy[data-state="copied"]::after {
+        content: '✓';
+        color: #42E9F5;
+      }
+      .info-copy:disabled {
+        cursor: default;
+        text-decoration: none;
+      }
+      .panel-action {
+        width: 100%;
+        margin-top: 12px;
+        padding: 7px 9px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 4px;
+        background: transparent;
+        color: #D3DDE6;
+        font: inherit;
+        cursor: pointer;
+      }
+      .panel-action:hover:not(:disabled) {
+        background: rgba(255, 255, 255, 0.07);
+        border-color: rgba(255, 255, 255, 0.3);
+      }
+      .panel-action:disabled {
+        cursor: default;
+        opacity: 0.55;
+      }
+      .panel-action[data-state="success"] {
+        border-color: #42E9F5;
+        color: #42E9F5;
+      }
+      .panel-action[data-state="error"] {
+        border-color: #d92d62;
+        color: #ffb3b3;
       }
       .event-list {
         display: flex;
@@ -648,6 +711,10 @@
       </div>
       <div id="side-body">
         <section class="tab-panel active" data-panel="overview">
+          <div class="info-row">
+            <span data-i18n="info.project">Project</span>
+            <button id="info-project" class="info-copy" type="button" data-i18n-title="info.projectCopy" title="Copy path" disabled>—</button>
+          </div>
           <div class="info-row"><span data-i18n="info.size">Size</span><span id="info-size">—</span></div>
           <div class="info-row"><span data-i18n="info.fps">Frame rate</span><span id="info-fps">—</span></div>
           <div class="info-row"><span data-i18n="info.duration">Duration</span><span id="info-duration">—</span></div>
@@ -657,6 +724,7 @@
           <div class="info-row"><span data-i18n="info.cues">Captions</span><span id="info-cues">—</span></div>
           <div class="info-row"><span data-i18n="info.annotations">Annotations</span><span id="info-annotations">—</span></div>
           <div class="info-row"><span data-i18n="info.resources">Cache</span><span id="info-resources">—</span></div>
+          <button id="set-cover" class="panel-action" type="button" data-i18n="action.setCover" disabled>Set current frame as cover</button>
         </section>
         <section class="tab-panel" data-panel="audio"><div id="audio-list" class="event-list"></div></section>
         <section class="tab-panel" data-panel="cues"><div id="cue-list" class="event-list"></div></section>

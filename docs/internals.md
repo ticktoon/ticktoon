@@ -37,7 +37,6 @@ src/
   io/export.ts             browser MP4 export loop
   compiler/                Node-only TypeScript bundling, QA and source-map lookup
 workbench/                 project workbench page and build entry
-homepage/                  static product site and demo media
 templates/                 shared scaffold + starter/intro overlays
 ```
 

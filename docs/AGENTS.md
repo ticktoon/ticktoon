@@ -15,7 +15,7 @@
 | 只编译、不截图 | `npx ticktoon compile`（合成编译 + 资源检查；`--out film.js` 输出合成结果，供 CI 或上层应用接入） |
 | 刷新工作台 | `npx ticktoon reload`（改完代码后主动刷新；shot/render 也会重新编译） |
 | 全局联系表 | `npx ticktoon sheet --evenly 5 --columns 3` → 把片长等分 5 段、取每段中点，输出一张 jpg |
-| 细节截图 | `npx ticktoon shot 0.5 3 7.5` → `.ticktoon/shots/*.png`（用户点名要某个时间点的全尺寸画面时才用） |
+| 细节截图 | `npx ticktoon shot 0.5 3 7.5` → `.ticktoon/shots/*.jpg`（用户点名要某个时间点的全尺寸画面时才用；JPEG q0.92，需要无损加 `--png`） |
 | 出片 | `npx ticktoon render`（仅用户明确要求导出 MP4 时；默认由用户在工作台点导出按钮）。不带 `--out` 时落到 `.ticktoon/exports/<项目名>-<时间戳>.mp4` |
 | 生成旁白/字幕 | `npm run voice -- --write`（读 `narration.txt`） |
 | 读圈注 | `npx ticktoon feedback --json`；改完用 `feedback resolve <id>`，决定不改用 `dismiss <id>`，确认要删才用 `delete <id>` |
@@ -92,6 +92,7 @@
 | `subtitles/` | SRT / VTT / 校对稿等字幕工作文件 | **不会自动解析或加载**；最终字幕必须写入 `timeline.json` 的 `cues` |
 | `narration.txt` | 旁白源文本，一行一句 | 供 `npm run voice` 生成音频和 cues |
 | `timeline.json` | 最终音频事件与字幕 cues | 项目启动时加载；`src` 使用项目相对路径 |
+| `poster.jpg` | 作品封面（项目根一层，不放 `assets/`） | `bundle` 打包时复制进索引；工作台的「把当前帧设为封面」会写这个文件 |
 | `scripts/` | voice / edge-tts 等项目便捷脚本 | 由 npm scripts 或 Node 直接运行，不参与影片打包 |
 | `out/` | 可选的导出目录 | 只是 `render --out out/film.mp4` 的输出位置；不指定 `--out` 时产物在 `.ticktoon/exports/` |
 | `.ticktoon/` | 截图、圈注、日志等运行产物 | 工具自动生成；不要手写 annotations 或把它当源码 |
@@ -245,6 +246,8 @@ api.model('assets/glb/scene.glb', {
 ## 尺寸与时长
 
 在 `ticktoon.json` 里修改 `width` / `height` / `fps` / `duration`。`fps` 必须整除 48000（音频按帧切块），30 / 25 / 24 / 60 都安全。
+
+同一个文件里的 `title` / `author` / `description` 是作品展示信息，只有 `bundle` 打包出的 `projects.json` 会读它们，影片本身不渲染。`title` 留空就用文件夹名（`cinematic-demo` → `Cinematic Demo`）；要写作品名、作者、一句话介绍时改这三项。
 
 ## 声音、旁白与字幕
 

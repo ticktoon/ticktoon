@@ -111,7 +111,24 @@ export interface ExportVideoOptions {
 
 const DEFAULT_URL = 'http://127.0.0.1:5180/';
 
-/** Seeks to `time`, then posts the canvas as PNG to the receiver. */
+/**
+ * How `shot` encodes a full-size frame.
+ *
+ * JPEG by default: a 1920×1080 canvas with gradients, 3D layers and text lands
+ * around 200 KB as JPEG q0.92 versus several megabytes as PNG, and at this
+ * quality the difference is invisible on screen. `--png` opts back into lossless
+ * when a capture is going into print or another lossless pipeline.
+ */
+export type ShotFormat = 'jpeg' | 'png';
+
+/** JPEG quality used by `shot`. Kept in one place so the workbench's cover button matches. */
+export const SHOT_QUALITY = 0.92;
+
+export function shotMime(format: ShotFormat): string {
+  return format === 'png' ? 'image/png' : 'image/jpeg';
+}
+
+/** Seeks to `time`, then posts the canvas to the receiver as JPEG or PNG. */
 const CAPTURE_SCRIPT = `(async (p) => {
   const lockToken = typeof window.__ticktoonLock === 'function' ? await window.__ticktoonLock() : null;
   try {
@@ -143,12 +160,12 @@ const CAPTURE_SCRIPT = `(async (p) => {
 
   await seek(p.time);
   const blob = await new Promise((resolve, reject) => {
-    canvas.toBlob((value) => (value ? resolve(value) : reject(new Error('canvas.toBlob 返回空'))), 'image/png');
+    canvas.toBlob((value) => (value ? resolve(value) : reject(new Error('canvas.toBlob 返回空'))), p.mime, p.quality);
   });
   const response = await fetch(p.endpoint + '/frame?name=' + encodeURIComponent(p.name), {
     method: 'POST',
     body: blob,
-    headers: { 'content-type': 'image/png' },
+    headers: { 'content-type': p.mime },
   });
   if (!response.ok) throw new Error('帧回传失败：HTTP ' + response.status);
   return { width: canvas.width, height: canvas.height, bytes: blob.size, pageMs: Math.round(performance.now() - started) };
@@ -286,8 +303,9 @@ function exportName(projectDir: string): string {
   return `${base || 'film'}-${exportStamp()}.mp4`;
 }
 
-function frameName(time: number): string {
-  return `frame-${Math.max(0, time).toFixed(3)}.png`;
+function frameName(time: number, format: ShotFormat): string {
+  const extension = format === 'png' ? 'png' : 'jpg';
+  return `frame-${Math.max(0, time).toFixed(3)}.${extension}`;
 }
 
 function sheetName(): string {
@@ -610,18 +628,20 @@ export class HostSession {
   }
 
   /** Captures each time as a PNG on disk, in order. */
-  async capture(times: number[], outDir?: string): Promise<Shot[]> {
+  async capture(times: number[], outDir?: string, format: ShotFormat = 'jpeg'): Promise<Shot[]> {
     this.assertOpen();
     const dir = outDir ?? this.outDir;
     await mkdir(dir, { recursive: true });
     const shots: Shot[] = [];
     for (const time of times) {
-      const name = frameName(time);
+      const name = frameName(time, format);
       const received = this.receiver.expect(name);
       const result = await this.connection.evaluateWith<PageResult>(CAPTURE_SCRIPT, {
         time,
         endpoint: this.receiver.url,
         name,
+        mime: shotMime(format),
+        ...(format === 'jpeg' ? { quality: SHOT_QUALITY } : {}),
         settleDelay: this.settleDelay,
         settleTimeout: this.settleTimeout,
       });

@@ -14,7 +14,7 @@
  *   `POST /file` streams straight into a destination file.
  */
 import { createReadStream, createWriteStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { stat, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import path from 'node:path';
 import {
@@ -103,7 +103,21 @@ function mimeOf(file: string): string {
   return MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
 }
 
-function readJsonBody(request: import('node:http').IncomingMessage, limit: number): Promise<unknown> {
+/**
+ * Cover image the Studio writes. `bundle.ts` prefers this exact name, so the
+ * workbench and the bundler agree on one file.
+ */
+const POSTER_FILE = 'poster.jpg';
+
+async function hasPoster(root: string): Promise<boolean> {
+  try {
+    return (await stat(path.join(root, POSTER_FILE))).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function readRawBody(request: import('node:http').IncomingMessage, limit: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -117,14 +131,20 @@ function readJsonBody(request: import('node:http').IncomingMessage, limit: numbe
       chunks.push(chunk);
     });
     request.on('error', reject);
-    request.on('end', () => {
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-      } catch (error) {
-        reject(new Error(`请求体不是合法 JSON：${error instanceof Error ? error.message : String(error)}`));
-      }
-    });
+    request.on('end', () => resolve(Buffer.concat(chunks)));
   });
+}
+
+function readJsonBody(request: import('node:http').IncomingMessage, limit: number): Promise<unknown> {
+  return readRawBody(request, limit).then(
+    (body) => {
+      try {
+        return JSON.parse(body.toString('utf8')) as unknown;
+      } catch (error) {
+        throw new Error(`请求体不是合法 JSON：${error instanceof Error ? error.message : String(error)}`);
+      }
+    },
+  );
 }
 
 /** Resolves `relative` under `root`, refusing anything that escapes it. */
@@ -435,6 +455,45 @@ export async function startFrameReceiver(options: HostServerOptions = {}): Promi
           }
           const store = await readAnnotations(projectRoot);
           send(response, 200, JSON.stringify({ ok: true, store }), 'application/json; charset=utf-8');
+        } catch (error) {
+          send(response, 400, JSON.stringify({
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          }), 'application/json; charset=utf-8');
+        }
+      })();
+      return;
+    }
+
+    if (request.method === 'POST' && url.pathname === '/poster') {
+      if (!projectRoot) {
+        send(response, 404, 'this session serves no project');
+        return;
+      }
+      // Pin the target now: a project switch while the body is still arriving
+      // must not drop the cover into the newly selected folder.
+      const root = projectRoot;
+      void (async () => {
+        try {
+          const bytes = await readRawBody(request, 32 * 1024 * 1024);
+          if (bytes.length === 0) throw new Error('封面图内容为空');
+          // Overwriting a cover the author already chose is a decision, not a
+          // side effect: the page asks first and retries with `overwrite=1`.
+          if (await hasPoster(root) && url.searchParams.get('overwrite') !== '1') {
+            send(response, 409, JSON.stringify({
+              ok: false,
+              error: 'poster exists',
+              file: POSTER_FILE,
+            }), 'application/json; charset=utf-8');
+            return;
+          }
+          const target = path.join(root, POSTER_FILE);
+          await writeFile(target, bytes);
+          send(response, 200, JSON.stringify({
+            ok: true,
+            file: POSTER_FILE,
+            path: target,
+          }), 'application/json; charset=utf-8');
         } catch (error) {
           send(response, 400, JSON.stringify({
             ok: false,

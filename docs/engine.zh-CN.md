@@ -51,10 +51,10 @@ npm run voice -- --write
 ```
 
 - 不需要 bundler、dev server 或手写页面。
-- `init [dir]` 默认初始化当前目录；非空且不是 Ticktoon 项目的目录会被拒绝。加 `--open` 会在初始化后后台启动 workbench 并打开编辑器。模板位于 `templates/`：`shared/` 存放项目 README、配置和脚本，`starter/`（默认）与 `intro/` 提供影片覆盖层；完整案例影片放在独立的 `ticktoon/ticktoon-showcases` 仓库中。
+- `init [dir]` 默认初始化当前目录；非空且不是 Ticktoon 项目的目录会被拒绝。加 `--open` 会在初始化后后台启动 workbench 并打开编辑器。模板位于 `templates/`：`shared/` 存放项目 README、配置和脚本，`starter/`（默认）与 `intro/` 提供影片覆盖层；完整案例影片放在独立的 `ticktoon/ticktoon.github.io` 仓库中。
 - 工作台在宿主浏览器的普通标签页中打开，负责播放、暂停、逐帧、seek，以及概览 / 音频 / 字幕 / 圈注侧栏。没有文件 watcher；改完代码运行 `npx ticktoon reload`，或让 `shot` / `render` 自动重新编译。
-- 页面内可以直接保存当前帧、导出 MP4；命令行 `shot` / `render` 仍然用于 Agent 和自动化。
-- 截图默认写到 `<项目根>/.ticktoon/shots`，命令行导出默认写到 `<项目根>/.ticktoon/exports`。`sheet --evenly 5` 会把片长等分 5 段、取每段中点（首尾的淡入淡出帧不会占格子），需要具体时间点时显式传入。
+- 页面内可以直接保存当前帧（JPEG q0.92）、把当前帧设为封面、导出 MP4；命令行 `shot` / `render` 仍然用于 Agent 和自动化。设封面会写项目根的 `poster.jpg`（已存在时先确认替换），`bundle` 打包时会自动带上它。
+- 截图默认写到 `<项目根>/.ticktoon/shots`（JPEG q0.92，`--png` 改无损），命令行导出默认写到 `<项目根>/.ticktoon/exports`。`sheet --evenly 5` 会把片长等分 5 段、取每段中点（首尾的淡入淡出帧不会占格子），需要具体时间点时显式传入。
 - 对已有项目执行 `npx ticktoon init` 会刷新 `ticktoon.resources.d.ts` 等生成物，但不会覆盖已编写的 film/config。`README.md` 也是生成物，但它由每次编译校准、不只靠 `init`，所以始终与已安装的引擎一致；升级就是 `npm i -D ticktoon@<版本>` 之后照常跑任意命令。旧版本创建的项目里还留着旧的内置 `AGENTS.md`，第一次编译会把它移到 `.ticktoon/AGENTS.legacy.md`，不删除。
 - 同一时刻只有一个 active 项目工作台；打开另一个项目会停止旧编辑器服务。`shot` / `sheet` / `render` 使用独立临时 receiver 和专属标签页，不依赖也不会关闭正在运行的 workbench。需要交互审片时显式运行 `workbench [dir]`（前台）或 `--detach`；可用 `workbench .` 打开当前项目；当前目录是项目集合时，打开选择器并列出全部子项目，而不修改持久化用户配置；`close` 停止当前 workbench 和浏览器，并清理失效状态。`feedback` 只读写圈注文件。命令依次使用显式 `--project`、当前目录项目、当前 active workbench。进入已安装依赖的项目后，`npx ticktoon` 会优先使用项目本地的 3.x。
 - `narration.txt` 一行一句旁白/字幕。`npm run voice -- --write` 用内置的 Node Edge TTS 客户端（仅依赖 `ws`）生成 `assets/audio/narration/`，并替换 `timeline.json` 里的旁白和 cues。Edge 返回真实词边界，词内字符均分。`intro` 模板自带旁白；精简的 `starter` 模板音频为空，是否生成旁白由项目决定。
@@ -69,7 +69,7 @@ npm run voice -- --write
 npx ticktoon bundle . --out site
 ```
 
-输出包含 `projects.json` 索引，以及每个项目的 `projects/<name>/film.json`、`sources.json`、复制后的素材和封面图，同时生成浏览器可直接运行的 `runtime/`。`film.json` 就是工作台使用的运行时数据，资源 URL 相对于托管页面的 HTML 文档。生成目录可交给任意静态托管；Node 只参与构建，不出现在最终浏览器播放器中。
+输出包含 `projects.json` 索引，以及每个项目的 `projects/<name>/film.json`、`sources.json`、复制后的素材和封面图，同时生成浏览器可直接运行的 `runtime/`。`sources.json` 列出项目里的全部文件（跳过 `node_modules` 和构建产物）：文本文件带内容，视频、音频、图片、字体以及超过 256 kB 的文件只记 `size` 并标 `binary: true`，好让源码浏览界面把不能当文本看的文件灰掉而不是显示出乱码。索引里的 `title` / `author` / `description` 来自项目的 `ticktoon.json`；`title` 留空时用文件夹名（`cinematic-demo` → `Cinematic Demo`），`author` / `description` 留空就不写进索引。`film.json` 就是工作台使用的运行时数据，资源 URL 相对于托管页面的 HTML 文档。生成目录可交给任意静态托管；Node 只参与构建，不出现在最终浏览器播放器中。
 
 ### 圈注反馈
 
@@ -362,4 +362,4 @@ stage.draw(ctx);
 - [3.0 更新说明](release-3.0.zh-CN.md)
 - [设计与实现](internals.zh-CN.md)
 - [协议类型 `protocol.d.ts`](../dist/protocol.d.ts)
-- [电影感案例影片](https://github.com/ticktoon/ticktoon-showcases/blob/main/cinematic-demo/film.ts)
+- [电影感案例影片](https://github.com/ticktoon/ticktoon.github.io/blob/main/films/cinematic-demo/film.ts)
