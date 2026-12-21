@@ -225,6 +225,15 @@ api.model('assets/glb/scene.glb', {
 - `api.model` 只能在帧执行期间调用；首次加载会自动中断当前帧并重试，不要自行等待或轮询。
 - 只有自定义材质、shader、多个模型共享同一个 3D 场景等高级需求，才使用 `api.THREE` + `api.three(key)`。`key` 必须稳定，同一 layer 只创建一次。
 
+### 高级 3D：自己打光、环境与材质
+
+- `api.model('assets/glb/x.glb')` 的 layer key 就是 `'__model:assets/glb/x.glb'`。在 `tick` 里用 `api.three('__model:assets/glb/x.glb')` 取回同一个 layer 的 `scene` / `camera`，往里加灯光、环境贴图、改材质，再在同一帧调用 `layer.draw(ctx)` 重绘一次即可（2D 调用顺序决定叠加关系）。
+- `api.model` 首次建 layer 时会自动加一盏 `HemisphereLight`（1.8）和一盏 `DirectionalLight`（2.4，位于 (4, 8, 6)），并按包围盒摆好相机。要自己的灯光，遍历 `scene` 把 `o.isLight` 的节点移除；`rect` / `fov` 只在 layer 首次创建时生效，之后的调用只更新 transform 与 `camera`。
+- 所有 3D 层共享 `api.renderer`：首次访问时惰性创建，透明底、sRGB 输出、默认 `NoToneMapping`。在 `tick` 里设 `api.renderer.toneMapping = api.THREE.ACESFilmicToneMapping`、`toneMappingExposure`，以及 `scene.environment` / `scene.environmentIntensity` 都会直接生效。
+- 宿主注入的 three 是 r180。`GLTFLoader` 支持 `KHR_materials_emissive_strength` / `transmission` / `clearcoat` / `iridescence` / `sheen` / `specular` / `anisotropy` / `volume` / `dispersion` / `ior` / `unlit`，**不支持 `KHR_materials_variants`**（模型按默认变体渲染）。材质可按 `material.name` 识别，`emissiveIntensity` 等属性可在 `tick` 里逐帧改（例如让灯亮灭）。
+- `api.THREE` 与 `api.three(key)` 不属于帧作用域 API，可以在模块顶层取到（`const T = api.THREE`，`const stage = api.three('stage', { ... })` 只建一次）；`api.model(...)` 和 `api.frame/t/random/image/data/video`、`audio.sfx` 一样只能在帧执行期间调用。`api.renderer` 的读写放在 `tick` 内最稳妥。
+- 摄影棚环境、逐帧灯控、自定义相机的完整示例见 `docs/engine.zh-CN.md` 的「Three.js」一节。
+
 ## tick(frame) 的硬规则
 
 1. 时间只能由 frame 推导：`t = frame / api.fps`。禁止 `Date.now()`、`performance.now()`、`setTimeout`、`requestAnimationFrame`。

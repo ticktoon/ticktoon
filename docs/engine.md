@@ -351,6 +351,86 @@ stage.draw(ctx);
 - Layers, cameras, geometry, and materials must not retain a previous-frame pose.
 - The first version supports one clip only, without blending, IK, or an animation state machine.
 
+### 9.1 Custom lighting: studio, environment map, per-frame lamp control
+
+When `api.model` creates a layer it adds a `HemisphereLight(0xffffff, 0x202838, 1.8)` and a `DirectionalLight(0xffffff, 2.4)` at `(4, 8, 6)`, and frames the camera from the bounding box. For product-film lighting you can take the same layer back in `tick` and change it:
+
+- The layer key is `'__model:' + src`: `api.model('assets/glb/car.glb')` corresponds to `api.three('__model:assets/glb/car.glb')`.
+- Traverse `layer.scene`, remove every node with `o.isLight`, then add your own lights.
+- `api.renderer` is shared by all 3D layers: its default is `NoToneMapping`; set `toneMapping = api.THREE.ACESFilmicToneMapping` and `toneMappingExposure` inside `tick`.
+- `scene.environment` + `scene.environmentIntensity` take effect directly. `api.THREE` exposes `PMREMGenerator`: build a small scene (emissive `MeshBasicMaterial` panels inside a room shell) and bake it with `fromScene(scene, sigma, near, far, { size })`, then `dispose()`. This relies on three restoring renderer state when `fromScene` returns — current implementation behaviour, not an engine contract; re-check when upgrading three.
+- Materials can be identified by `material.name` and their `emissiveIntensity` changed per frame (e.g. headlamps following an ignition curve). Remember the authored strength on first traversal (`m.__base = m.emissiveIntensity`) because glTF's `KHR_materials_emissive_strength` is folded into that property.
+- On the frame a layer is first created, `api.model` has already drawn it once with the default lights. After setting up your lights, call `layer.draw(ctx)` once more in the same frame to recomposite. 2D/3D stacking follows call order.
+
+```ts
+// camPos(t) / camLook(t) are the film's own camera functions, omitted here
+const T: any = api.THREE;
+const CAR = 'assets/glb/car.glb';
+const LAYER = '__model:' + CAR;
+// A module-level const object may hold cross-frame handles (layer, material list); no module-level let.
+const STAGE: { layer: any; lit: boolean; head: any[] } = { layer: null, lit: false, head: [] };
+
+function setupStage(): any {
+  const layer: any = api.three(LAYER); // the same layer api.model created
+  if (STAGE.lit && STAGE.layer === layer) return layer;
+  STAGE.layer = layer;
+  STAGE.lit = true;
+  STAGE.head = [];
+
+  const scene = layer.scene;
+  // 1) drop the default hemisphere + directional pair
+  const old: any[] = [];
+  scene.traverse((o: any) => { if (o.isLight) old.push(o); });
+  for (const o of old) scene.remove(o);
+  // 2) your own lights
+  const key = new T.SpotLight(0xeaf1ff, 150, 46, 0.62, 0.9, 2);
+  key.position.set(-4.6, 6.8, 4.6);
+  key.target.position.set(0, 0.45, 0.7);
+  scene.add(key);
+  scene.add(key.target);
+  scene.add(new T.HemisphereLight(0x8aa2cc, 0x0a0c12, 0.3));
+  // 3) tone mapping on the shared renderer
+  const renderer: any = api.renderer;
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.95;
+  // 4) collect emissive materials by name, remembering their authored strength (dedupe shared materials)
+  const seen = new Set<any>();
+  scene.traverse((o: any) => {
+    if (!o || !o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m || seen.has(m)) continue;
+      seen.add(m);
+      if (m.name === 'Headlight') {
+        m.__base = m.emissiveIntensity;
+        STAGE.head.push(m);
+      }
+    }
+  });
+  return layer;
+}
+
+export function tick(frame: number): void {
+  const t = frame / api.fps;
+  const strike = 0.5 + 0.5 * Math.sin(t * 3); // replace with your lamp curve
+  // Once the stage exists, drive the lamps before api.model draws this frame
+  if (STAGE.lit) for (const m of STAGE.head) m.emissiveIntensity = m.__base * strike;
+  api.model(CAR, {
+    rect: { x: 0, y: 0, width: api.W, height: api.H },
+    fov: 30,
+    camera: { position: camPos(t), lookAt: camLook(t) },
+  });
+  if (!STAGE.lit) {
+    // First frame: api.model drew once with default lights; build the stage and redraw in the same frame
+    const layer = setupStage();
+    for (const m of STAGE.head) m.emissiveIntensity = m.__base * strike;
+    layer.draw(ctx);
+  }
+}
+```
+
+`api.model`'s `camera` overwrites `layer.camera` position and lookAt every frame, so the camera is fully controlled by film code; `rect` and `fov` only apply when the layer is first created. The host injects three r180; its `GLTFLoader` supports `KHR_materials_emissive_strength` / `transmission` / `clearcoat` / `iridescence` / `sheen` / `specular` / `anisotropy` / `volume` / `dispersion` / `ior` / `unlit`, and does not support `KHR_materials_variants`.
+
 ## 10. Known limitations
 
 - One active workbench project is supported; concurrent multi-project editing is intentionally not isolated.

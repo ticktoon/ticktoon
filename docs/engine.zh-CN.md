@@ -351,6 +351,86 @@ stage.draw(ctx);
 - 图层、相机、geometry、material 不能保存上一帧姿态；每帧由绝对时间重新计算。
 - 当前只支持单 clip，不含混合、IK 或动画状态机。
 
+### 9.1 自定义打光：摄影棚、环境贴图与逐帧灯控
+
+`api.model` 建 layer 时会自动加一盏 `HemisphereLight(0xffffff, 0x202838, 1.8)` 和一盏位于 `(4, 8, 6)` 的 `DirectionalLight(0xffffff, 2.4)`，并按包围盒摆好相机。做产品片这类需要自己控光的场景，可以在 `tick` 里用同一个 layer key 把 layer 取回来改：
+
+- layer key 是 `'__model:' + src`，即 `api.model('assets/glb/car.glb')` 对应 `api.three('__model:assets/glb/car.glb')`；
+- 遍历 `layer.scene` 把 `o.isLight` 的节点移除，再加自己的灯；
+- `api.renderer` 是所有 3D 层共享的：默认 `NoToneMapping`，可在 `tick` 里设 `toneMapping = api.THREE.ACESFilmicToneMapping` 与 `toneMappingExposure`；
+- `scene.environment` + `scene.environmentIntensity` 直接生效；`api.THREE` 里有 `PMREMGenerator`，可以自己搭一个小场景（`MeshBasicMaterial` 面板 + 房间壳）用 `fromScene(scene, sigma, near, far, { size })` 烘成环境贴图，用完后 `dispose()`。这依赖 three 内部在 `fromScene` 结束时恢复 renderer 状态，属于当前实现行为而非引擎契约，升级 three 时需要复核；
+- 材质可以按 `material.name` 识别并逐帧改 `emissiveIntensity`（例如让车灯随点火曲线亮灭）。记得首次遍历时把模型自带的强度存下来（如 `m.__base = m.emissiveIntensity`），因为 glTF 的 `KHR_materials_emissive_strength` 会被换算进这个属性；
+- layer 首次创建的那一帧，`api.model` 已经用默认灯光画过一次；设好灯光后在同一帧再调一次 `layer.draw(ctx)` 即可用新灯光重新合成。2D 与 3D 的叠加顺序由调用顺序决定。
+
+```ts
+// camPos(t) / camLook(t) 是影片自己的机位函数，这里省略
+const T: any = api.THREE;
+const CAR = 'assets/glb/car.glb';
+const LAYER = '__model:' + CAR;
+// 模块级常量对象持有跨帧句柄（layer、材质列表）；不要用 let 做模块级可变状态
+const STAGE: { layer: any; lit: boolean; head: any[] } = { layer: null, lit: false, head: [] };
+
+function setupStage(): any {
+  const layer: any = api.three(LAYER); // 与 api.model 创建的是同一个 layer
+  if (STAGE.lit && STAGE.layer === layer) return layer;
+  STAGE.layer = layer;
+  STAGE.lit = true;
+  STAGE.head = [];
+
+  const scene = layer.scene;
+  // 1) 去掉 api.model 的默认半球光 + 平行光
+  const old: any[] = [];
+  scene.traverse((o: any) => { if (o.isLight) old.push(o); });
+  for (const o of old) scene.remove(o);
+  // 2) 自己的灯
+  const key = new T.SpotLight(0xeaf1ff, 150, 46, 0.62, 0.9, 2);
+  key.position.set(-4.6, 6.8, 4.6);
+  key.target.position.set(0, 0.45, 0.7);
+  scene.add(key);
+  scene.add(key.target);
+  scene.add(new T.HemisphereLight(0x8aa2cc, 0x0a0c12, 0.3));
+  // 3) 共享 renderer 的色调映射
+  const renderer: any = api.renderer;
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.95;
+  // 4) 按材质名收集发光件，记住自带强度（材质可能被多个 mesh 共用，用 Set 去重）
+  const seen = new Set<any>();
+  scene.traverse((o: any) => {
+    if (!o || !o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m || seen.has(m)) continue;
+      seen.add(m);
+      if (m.name === 'Headlight') {
+        m.__base = m.emissiveIntensity;
+        STAGE.head.push(m);
+      }
+    }
+  });
+  return layer;
+}
+
+export function tick(frame: number): void {
+  const t = frame / api.fps;
+  const strike = 0.5 + 0.5 * Math.sin(t * 3); // 换成自己的灯控曲线
+  // 已建好的舞台先改灯，再让 api.model 用新强度画这一帧
+  if (STAGE.lit) for (const m of STAGE.head) m.emissiveIntensity = m.__base * strike;
+  api.model(CAR, {
+    rect: { x: 0, y: 0, width: api.W, height: api.H },
+    fov: 30,
+    camera: { position: camPos(t), lookAt: camLook(t) },
+  });
+  if (!STAGE.lit) {
+    // 首帧：api.model 已用默认灯光画过一次；建好舞台后同帧重绘
+    const layer = setupStage();
+    for (const m of STAGE.head) m.emissiveIntensity = m.__base * strike;
+    layer.draw(ctx);
+  }
+}
+```
+
+`api.model` 的 `camera` 每帧覆盖 `layer.camera` 的 `position` 与 `lookAt`，所以相机可以完全由影片代码控制；`rect` 与 `fov` 只在 layer 首次创建时生效。宿主注入的 three 为 r180，`GLTFLoader` 支持 `KHR_materials_emissive_strength` / `transmission` / `clearcoat` / `iridescence` / `sheen` / `specular` / `anisotropy` / `volume` / `dispersion` / `ior` / `unlit`，不支持 `KHR_materials_variants`。
+
 ## 10. 已知限制
 
 - 同一时刻只支持一个 active 工作台项目；不提供多项目并发编辑隔离。
