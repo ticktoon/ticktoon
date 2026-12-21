@@ -167,9 +167,9 @@ function json(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-/** api.model() takes a literal path; point those literals at the bundled assets. */
+/** Point literal asset paths, including `__model:` layer keys, at the bundle. */
 function rewriteModelPaths(code: string, publicDir: string): string {
-  return code.replace(/(["'`])assets\/([^"'`]+)\1/g, `$1${publicDir}/assets/$2$1`);
+  return code.replace(/(["'`])(__model:)?assets\/([^"'`]+)\1/g, `$1$2${publicDir}/assets/$3$1`);
 }
 
 /**
