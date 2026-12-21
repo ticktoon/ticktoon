@@ -670,6 +670,96 @@
         background: rgba(255, 255, 255, 0.07);
         border-color: rgba(255, 255, 255, 0.3);
       }
+      /* Embedded browser side panels are often only a few hundred pixels wide.
+         Keeping the fixed-width inspector beside the preview leaves the stage
+         unusable, so stack the inspector below a viewport-height preview. */
+      @media (max-width: 900px) {
+        body {
+          flex-direction: column;
+        }
+        #main {
+          flex: 0 0 46vh;
+          min-height: 210px;
+          border-bottom: 1px solid #22303D;
+        }
+        #side {
+          flex: 1 1 0;
+          width: 100%;
+          min-height: 0;
+          border-left: 0;
+        }
+        #top {
+          gap: 8px;
+          padding: 6px 10px;
+        }
+        #powered-by {
+          display: none;
+        }
+        #project-select {
+          max-width: 170px;
+        }
+        #mount {
+          padding: 8px;
+        }
+        #controls {
+          padding: 7px 10px;
+        }
+      }
+      @media (max-width: 600px) {
+        #top strong {
+          display: none;
+        }
+        #top {
+          gap: 6px;
+          padding: 6px 8px;
+        }
+        #project-select {
+          max-width: 140px;
+        }
+        #reload,
+        #locale {
+          padding: 3px 6px;
+        }
+        #mount {
+          padding: 6px;
+        }
+        #controls {
+          gap: 6px;
+          padding: 6px 8px;
+        }
+        #controls button {
+          padding: 3px 7px;
+        }
+        #prev,
+        #next {
+          display: none;
+        }
+        #time {
+          min-width: 96px;
+          font-size: 12px;
+        }
+        #side-head {
+          padding: 8px;
+        }
+        #side-actions {
+          gap: 4px;
+        }
+        #side-actions button {
+          padding-left: 4px;
+          padding-right: 4px;
+          font-size: 12px;
+        }
+        #side-tabs {
+          padding: 0 4px;
+        }
+        .tab-panel {
+          padding: 9px 10px;
+        }
+        .annotation-card img {
+          width: 96px;
+          height: 54px;
+        }
+      }
     </style>
   </head>
   <body>

@@ -719,8 +719,11 @@ function positionInk(): void {
 function layoutCanvas(): void {
   const canvas = player?.canvas;
   if (!canvas || !runtime) return;
-  const availableWidth = Math.max(1, mount.clientWidth - 24);
-  const availableHeight = Math.max(1, mount.clientHeight - 24);
+  const mountStyle = getComputedStyle(mount);
+  const paddingWidth = (parseFloat(mountStyle.paddingLeft) || 0) + (parseFloat(mountStyle.paddingRight) || 0);
+  const paddingHeight = (parseFloat(mountStyle.paddingTop) || 0) + (parseFloat(mountStyle.paddingBottom) || 0);
+  const availableWidth = Math.max(1, mount.clientWidth - paddingWidth);
+  const availableHeight = Math.max(1, mount.clientHeight - paddingHeight);
   const scale = Math.min(availableWidth / runtime.width, availableHeight / runtime.height);
   canvas.style.width = `${Math.max(1, Math.floor(runtime.width * scale))}px`;
   canvas.style.height = `${Math.max(1, Math.floor(runtime.height * scale))}px`;
@@ -1787,7 +1790,8 @@ ink.addEventListener('pointercancel', (event) => {
   setControlsEnabled(true);
 });
 
-window.addEventListener('resize', layoutCanvas);
+const mountResizeObserver = new ResizeObserver(() => layoutCanvas());
+mountResizeObserver.observe(mount);
 
 window.addEventListener('keydown', (event) => {
   if (annotating) {
