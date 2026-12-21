@@ -13,7 +13,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { buildFilmPayload, bundleProjects, clearResolvedAnnotations, clearWorkbenchState, closeDetachedHeadlessBrowser, deleteAnnotation, ensureBrowser, findProject, initProject, openSession, readAnnotations, readProjectConfig, readUserSettings, readWorkbenchFile, readWorkbenchState, shutdownBrowser, updateAnnotation, writeUserSettings, writeWorkbenchState } from '../dist/host/index.js';
 
-const VALUE_FLAGS = new Set(['out', 'columns', 'url', 'project', 'evenly', 'template', 'projects-root']);
+const VALUE_FLAGS = new Set(['out', 'columns', 'url', 'project', 'evenly', 'template', 'projects-root', 'bitrate', 'quantizer']);
 const BOOLEAN_FLAGS = new Set(['json', 'all', 'resolved', 'force', 'no-install', 'detach', 'open', 'no-open', 'status']);
 
 // Workbenches (Studios) bind a predictable loopback port so their URL survives
@@ -79,6 +79,31 @@ function parseTimes(positional) {
 }
 
 /**
+ * `--bitrate 10M`：目标视频码率，单位 bps；支持纯数字或 k / M 后缀（如 8000k、10M）。
+ */
+function parseBitrate(raw) {
+  if (typeof raw !== 'string') throw new Error('--bitrate 需要一个码率值，例如 --bitrate 10M 或 --bitrate 10000000');
+  const match = /^(\d+(?:\.\d+)?)([kKmM])?$/.exec(raw.trim());
+  if (!match) throw new Error(`--bitrate 不是有效的码率：${raw}（示例：10M、8000k、10000000）`);
+  const factor = match[2] ? (match[2].toLowerCase() === 'm' ? 1_000_000 : 1_000) : 1;
+  const bitrate = Math.round(Number(match[1]) * factor);
+  if (!Number.isSafeInteger(bitrate) || bitrate <= 0) throw new Error(`--bitrate 必须大于 0：${raw}`);
+  return bitrate;
+}
+
+/**
+ * `--quantizer 16`：固定量化器，0–51，数值越小越清晰、码率越高（默认 20）。
+ */
+function parseQuantizer(raw) {
+  if (typeof raw !== 'string' || !/^\d+$/.test(raw.trim())) {
+    throw new Error(`--quantizer 需要 0–51 的整数：${raw}`);
+  }
+  const quantizer = Number(raw.trim());
+  if (quantizer > 51) throw new Error(`--quantizer 超出范围（0–51）：${raw}`);
+  return quantizer;
+}
+
+/**
  * `--evenly N` 把片长等分成 N 段，取每段中点。
  *
  * 不取端点：带淡入淡出的片子，0s 和末帧恒为黑帧，联系表会有 2 格纯属浪费。
@@ -107,7 +132,8 @@ function printUsage() {
     '  bundle [目录] --out=<目录>  将一个项目或项目集合打包成浏览器可部署的影片 Bundle，不启动 Chrome',
     '  shot   <时间...>       截若干帧为 JPEG（--png 改无损），输出到 .ticktoon/shots',
     '  sheet  [时间...]       联系表；--evenly=5 按片长等分取每段中点帧，--columns=3',
-    '  render [--out=a.mp4]   渲染整片并写 MP4',
+    '  render [--out=a.mp4] [--quantizer=N | --bitrate=10M]   渲染整片并写 MP4',
+    '        默认按 quantizer 20 编码（画质优先，码率随内容浮动）；--quantizer 越小越清晰（如 16），--bitrate 可指定目标码率（如 10M）',
     '  feedback [--json]      列出未处理圈注；resolve/dismiss/delete <id>',
     '  close                  停止当前 workbench 并关闭宿主浏览器，同时清理失效状态',
     '',
@@ -707,18 +733,26 @@ async function main() {
 
     case 'render': {
       const target = typeof flags.out === 'string' ? flags.out : undefined;
+      if (flags.bitrate !== undefined && flags.quantizer !== undefined) {
+        throw new Error('--bitrate 和 --quantizer 只能二选一');
+      }
+      const bitrate = flags.bitrate !== undefined ? parseBitrate(flags.bitrate) : undefined;
+      const quantizer = flags.quantizer !== undefined ? parseQuantizer(flags.quantizer) : undefined;
       const dir = await currentProject(flags);
       if (!dir && !urlOf(flags)) throw missingProjectError();
       const session = await openSession({ reuseWorkbench: false, headless: true, ...(dir ? { project: dir } : {}), ...(urlOf(flags) ? { url: urlOf(flags) } : {}) });
       try {
         const result = await session.exportVideo({
           ...(target ? { path: target } : {}),
+          ...(bitrate !== undefined ? { bitrate } : {}),
+          ...(quantizer !== undefined ? { quantizer } : {}),
           onProgress: (progress, phase) => {
             // Only redraw on a terminal; piping to a file should stay readable.
             if (process.stdout.isTTY) process.stdout.write(`\r${phase} ${Math.round(progress * 100)}%   `);
           },
         });
-        process.stdout.write(`\r${result.path}  ${formatBytes(result.bytes)}  ${result.seconds}s\n`);
+        const quality = quantizer !== undefined ? `  quantizer=${quantizer}` : bitrate !== undefined ? `  bitrate=${bitrate}` : '';
+        process.stdout.write(`\r${result.path}  ${formatBytes(result.bytes)}  ${result.seconds}s${quality}\n`);
       } finally {
         await session.close();
       }

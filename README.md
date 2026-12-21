@@ -85,7 +85,7 @@ There is no scene lifecycle, page entry convention, or standalone frontend app. 
 | `npx ticktoon reload` | Recompile and refresh the active workbench after editing. |
 | `npx ticktoon shot <times...>` | Capture JPEG frames (q0.92) at the specified times into `.ticktoon/shots/`; add `--png` for lossless. |
 | `npx ticktoon sheet [times...]` | Build a contact sheet; common options are `--evenly 5` and `--columns 3`. |
-| `npx ticktoon render` | Render the full film to MP4; without `--out` it writes `.ticktoon/exports/<project>-<timestamp>.mp4`, or pass `--out out/film.mp4` to choose the path. |
+| `npx ticktoon render` | Render the full film to MP4; without `--out` it writes `.ticktoon/exports/<project>-<timestamp>.mp4`, or pass `--out out/film.mp4` to choose the path. `--quantizer N` (0–51, lower = higher quality; default 20) or `--bitrate 10M` (target bitrate) overrides the encode quality. |
 | `npx ticktoon compile [dir]` | Run multi-file compilation and resource checks without launching a browser; `--out film.js` writes the bundled result. |
 | `npx ticktoon bundle [dir] --out site` | Bundle one project or a folder of projects for browser delivery; writes `projects.json`, per-project `film.json`, source manifests, and assets without launching Chrome. |
 | `npx ticktoon feedback` | List open annotations; `--json` emits JSON. Use `resolve`, `dismiss`, or `delete <id>` to handle an annotation. |

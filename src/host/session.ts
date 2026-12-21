@@ -104,6 +104,10 @@ export interface ExportResult {
 export interface ExportVideoOptions {
   /** Destination file. Defaults to `<project>/.ticktoon/exports/<project name>-<timestamp>.mp4`, or `<cwd>` without a project. */
   path?: string;
+  /** Target video bitrate in bits per second. Alone it selects bitrate-oriented encoding. */
+  bitrate?: number;
+  /** Video quantizer (lower = higher quality). Omitted defaults to 20; `null` forces bitrate-oriented encoding. */
+  quantizer?: number | null;
   onProgress?: (progress: number, phase: ExportPhase) => void;
   pollInterval?: number;
   timeout?: number;
@@ -260,7 +264,11 @@ const EXPORT_SCRIPT = `(p) => {
   void (async () => {
     try {
       state.phase = 'rendering';
-      const stream = await exporter({ onProgress: (value) => { state.progress = value; } });
+      const stream = await exporter({
+        onProgress: (value) => { state.progress = value; },
+        ...(typeof p.bitrate === 'number' ? { bitrate: p.bitrate } : {}),
+        ...(typeof p.quantizer === 'number' ? { quantizer: p.quantizer } : {}),
+      });
       const chunks = [];
       const reader = stream.getReader();
       for (;;) {
@@ -688,7 +696,12 @@ export class HostSession {
     const received = this.receiver.expectFile(name, destination);
     const started = Date.now();
 
-    await this.connection.evaluateWith(EXPORT_SCRIPT, { endpoint: this.receiver.url, name });
+    await this.connection.evaluateWith(EXPORT_SCRIPT, {
+      endpoint: this.receiver.url,
+      name,
+      ...(options.bitrate !== undefined ? { bitrate: options.bitrate } : {}),
+      ...(options.quantizer !== undefined && options.quantizer !== null ? { quantizer: options.quantizer } : {}),
+    });
 
     const deadline = started + (options.timeout ?? 15 * 60 * 1000);
     for (;;) {

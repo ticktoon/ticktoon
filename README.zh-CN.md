@@ -85,7 +85,7 @@ my-film/
 | `npx ticktoon reload` | 重新编译并刷新当前工作台；修改代码后使用。 |
 | `npx ticktoon shot <时间...>` | 截取指定时间的 JPEG（q0.92）帧，写入 `.ticktoon/shots/`；加 `--png` 输出无损。 |
 | `npx ticktoon sheet [时间...]` | 生成联系表；常用参数为 `--evenly 5` 和 `--columns 3`。 |
-| `npx ticktoon render` | 渲染整片并导出 MP4；不带 `--out` 时写入 `.ticktoon/exports/<项目名>-<时间戳>.mp4`，也可用 `--out out/film.mp4` 指定路径。 |
+| `npx ticktoon render` | 渲染整片并导出 MP4；不带 `--out` 时写入 `.ticktoon/exports/<项目名>-<时间戳>.mp4`，也可用 `--out out/film.mp4` 指定路径。`--quantizer N`（0–51，越小越清晰，默认 20）或 `--bitrate 10M`（目标码率）可覆盖默认编码质量。 |
 | `npx ticktoon compile [dir]` | 执行多文件合成编译与资源检查，不启动浏览器；`--out film.js` 可输出合成结果。 |
 | `npx ticktoon bundle [dir] --out site` | 将单个项目或项目集合打包为浏览器可分发产物；输出 `projects.json`、各项目的 `film.json`、源码清单和素材，不启动 Chrome。 |
 | `npx ticktoon feedback` | 列出未处理圈注；`--json` 输出 JSON。`resolve` / `dismiss` / `delete <id>` 处理指定圈注。 |

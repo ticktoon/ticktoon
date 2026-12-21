@@ -289,6 +289,8 @@ await stream.pipeTo(writable);
 
 Options include `bitrate`, `quantizer`, `videoCodec`, `three`, `onVideoEncoder`, `onAudioEncoder`, `onStorageBackend`, and `onStorageFallback`. MP4 uses `fastStart: 'reserve'`; temporary files prefer OPFS and fall back to paged memory.
 
+The CLI `render` command accepts `--quantizer N` (0–51, lower = higher quality; default 20) or `--bitrate 10M` (target bitrate, plain bps or a `k` / `M` suffix) to override the default encode; the two flags are mutually exclusive.
+
 Project-mode `render` uses an isolated temporary page and its own Player with a film snapshot from the start of the export; it does not reuse or close the Studio page.
 
 ## 8. Multi-file compilation and QA
