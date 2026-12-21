@@ -65,7 +65,6 @@
     "dev": "node scripts/dev-all.mjs",
     "dev:watch": "node scripts/dev.mjs",
     "dev:workbench": "node scripts/build-browser.mjs --watch",
-    "playground": "node scripts/playground.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.workbench.json",
     "smoke": "node scripts/smoke.mjs && node scripts/compiler-smoke.mjs && node scripts/host-smoke.mjs",
     "prepublishOnly": "npm run build",

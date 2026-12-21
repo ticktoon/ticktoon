@@ -27,7 +27,7 @@ The terminal stays attached to the workbench. `Ctrl+C` stops the workbench and t
 | `film.ts` / `timeline.json` | No project file watcher | Run `npx ticktoon reload`, or `shot` / `render` to recompile |
 | `workbench/code-page.ts` / `.html` | esbuild rebuilds `dist/code-page.js` | Reload the workbench tab (`Ctrl+R`) |
 | `src/**` runtime code | `tsc --watch` writes new `dist` | Reload the tab; restart `workbench` if the host process changed |
-| `src/host/browser.ts` or other host process code | `tsc --watch` writes new `dist` | Stop `workbench`, then run `npm run playground` again |
+| `src/host/browser.ts` or other host process code | `tsc --watch` writes new `dist` | Stop `npm run dev` with Ctrl+C, then run `npm run dev` again |
 
 ## If no browser window appears
 
@@ -35,18 +35,17 @@ The terminal stays attached to the workbench. `Ctrl+C` stops the workbench and t
 node bin/ticktoon.mjs open
 ```
 
-If no browser window appears, check the Windows taskbar for a Chrome window, or run:
+If no browser window appears, check the Windows taskbar for a Chrome window. To restart the Studio, stop `npm run dev` with Ctrl+C, then run:
 
 ```bash
 node bin/ticktoon.mjs close
-npm run playground
+npm run dev
 ```
 
 ## Other commands
 
 ```bash
-npm run dev:watch       # watchers only, no browser
-npm run playground      # open playground/demo without rebuilding
+npm run dev:watch       # watchers only, no browser or demo
 npm run dev:workbench   # rebuild only the workbench bundle
 ```
 
