@@ -8,11 +8,11 @@
     <img src="https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon_logo_dark_text.png" alt="Ticktoon" width="380">
   </picture>
 
-  <h1>用代码，写视频。</h1>
+  <h1>一个文件夹，就是一部影片。</h1>
 
   <p>
-    Ticktoon 3.0 是基于Canvas的确定性视频引擎。
-    从 <code>tick(frame)</code> 到 MP4，预览、审片与导出共享同一条绝对时间线。
+    Ticktoon 是基于 Canvas 的代码视频引擎。
+    从 <code>tick(frame)</code> 到 MP4，预览、审片与导出，一个浏览器环境全搞定。
   </p>
 
   <p>
@@ -27,9 +27,21 @@
 
 <br>
 
+## 案例作品
+
+<p align="center">
+  <a href="https://ticktoon.github.io/">
+    <img src="https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/gallery-showcase.jpg" alt="Ticktoon 影片作品集" width="100%">
+  </a>
+</p>
+
+<p align="center"><sub>在 <a href="https://ticktoon.github.io/">Ticktoon 作品集</a> 中观看由 TypeScript 实时渲染的影片，并查看对应源码。</sub></p>
+
 ## 快速开始
 
-需要 Node.js 18.18+ 和 Chrome。对 Agent 说：
+需要 Node.js 18.18+ 和 Chrome。如果使用 Agent 创作，建议直接从 [Ticktoon Skill](https://github.com/ticktoon/ticktoon-skill) 开始，其中包含固定配方、语音、素材、字幕和审片工作流。
+
+对 Agent 说：
 
 > 执行 `npx ticktoon init my-film`。制作一个关于「主题」的 10 秒竖版视频。
 
@@ -42,7 +54,7 @@ Agent 会自动安装 Ticktoon → 创建 `my-film` 项目 → 编写画面 → 
 | **01 / 绝对时间，逐帧确定**<br>所有画面由 `frame / fps` 推导。Seek、截帧和导出求值同一帧。 | **02 / Canvas + Three.js**<br>自由组合 2D 绘制、WebGL 图层、GLB 模型、字体、图片、视频和数据素材。 |
 | **03 / 直接编码为 MP4**<br>Canvas 帧直接进入 WebCodecs 与 MP4 muxer，不做 DOM 截图，也不需要逐帧图片序列。 | **04 / 为创作与 Agent 设计**<br>工作台提供播放、时间轴、圈注和导出；创作契约（`AGENTS.md`）随引擎发布，加上资源类型与编译诊断，让 Agent 能自查和修复。 |
 
-## 一个文件夹，就是一部影片
+## 项目结构
 
 ```text
 my-film/

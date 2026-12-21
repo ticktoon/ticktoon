@@ -8,11 +8,11 @@
     <img src="https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon_logo_dark_text.png" alt="Ticktoon" width="380">
   </picture>
 
-  <h1>Video, written as code.</h1>
+  <h1>A folder is a film.</h1>
 
   <p>
-    Ticktoon 3.0 is a deterministic video engine built on Canvas.
-    From <code>tick(frame)</code> to MP4, preview, review and export share the same absolute timeline.
+    Ticktoon is a code-first video engine built on Canvas.
+    From <code>tick(frame)</code> to MP4, preview, review and export all happen in one browser environment.
   </p>
 
   <p>
@@ -27,9 +27,21 @@
 
 <br>
 
+## Showcase
+
+<p align="center">
+  <a href="https://ticktoon.github.io/">
+    <img src="https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/gallery-showcase.jpg" alt="Ticktoon showcase gallery" width="100%">
+  </a>
+</p>
+
+<p align="center"><sub>Watch the films rendered live from TypeScript and inspect their source in the <a href="https://ticktoon.github.io/">Ticktoon gallery</a>.</sub></p>
+
 ## Quick start
 
-Node.js 18.18+ and Chrome are required. Tell the agent:
+Node.js 18.18+ and Chrome are required. For the full agent creative workflow — recipes, voice, media, captions and review — start with the [Ticktoon Skill](https://github.com/ticktoon/ticktoon-skill).
+
+Tell the agent:
 
 > Run `npx ticktoon init my-film`. Make a 10-second vertical video about [topic].
 
@@ -42,7 +54,7 @@ The agent installs Ticktoon → creates the `my-film` project → writes the vis
 | **01 / Absolute, deterministic time**<br>Every frame is derived from `frame / fps`. Seek, frame capture, and export evaluate the same frame. | **02 / Canvas + Three.js**<br>Freely combine 2D drawing, WebGL layers, GLB models, fonts, images, video, and data assets. |
 | **03 / Direct MP4 encoding**<br>Canvas frames go straight into WebCodecs and the MP4 muxer. No DOM screenshots or frame-by-frame image sequence required. | **04 / Built for authors and agents**<br>The workbench provides playback, timelines, annotations, and export; the authoring contract (`AGENTS.md`) ships with the engine, and typed resources plus compiler diagnostics help agents check and fix their work. |
 
-## A folder is a film
+## Project structure
 
 ```text
 my-film/
@@ -106,6 +118,8 @@ The output contains `projects.json`, `projects/<name>/film.json`, `projects/<nam
 
 ## Workbench
 
+The browser editor: playback, timeline, annotations, cover picker, MP4 export. Every project shares one long-lived Studio, and switching projects never closes it. The Overview panel shows the project folder path (click to copy), and **Set current frame as cover** writes `poster.jpg` into the project root, which `bundle` then ships to the gallery.
+
 <p align="center">
   <a href="https://ticktoon.github.io/">
     <img src="https://raw.githubusercontent.com/ticktoon/ticktoon/main/assets/ticktoon_studio.jpg" alt="Ticktoon workbench screenshot" width="100%">
@@ -113,8 +127,6 @@ The output contains `projects.json`, `projects/<name>/film.json`, `projects/<nam
 </p>
 
 <p align="center"><sub>Ticktoon workbench</sub></p>
-
-The browser editor: playback, timeline, annotations, cover picker, MP4 export. Every project shares one long-lived Studio, and switching projects never closes it. The Overview panel shows the project folder path (click to copy), and **Set current frame as cover** writes `poster.jpg` into the project root, which `bundle` then ships to the gallery.
 
 | Command | Purpose |
 | --- | --- |
