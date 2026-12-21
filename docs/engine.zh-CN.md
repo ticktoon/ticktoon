@@ -279,6 +279,8 @@ await stream.pipeTo(writable);
 
 常用选项：`bitrate`、`quantizer`、`videoCodec`、`three`、`onVideoEncoder`、`onAudioEncoder`、`onStorageBackend`、`onStorageFallback`。MP4 使用 `fastStart: 'reserve'`；临时文件优先 OPFS，回退到分页内存。
 
+命令行 `render` 可用 `--quantizer N`（0–51，越小越清晰，默认 20）或 `--bitrate 10M`（目标码率，纯数字 bps 或 `k` / `M` 后缀）覆盖默认编码；两个参数只能二选一。
+
 项目模式的 `render` 使用独立临时页面和自己的 Player，以及导出开始时的 film 快照；不会复用或关闭 Studio 页面。
 
 ## 8. 多文件编译与 QA
