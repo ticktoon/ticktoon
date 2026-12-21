@@ -672,14 +672,15 @@
       }
       /* Embedded browser side panels are often only a few hundred pixels wide.
          Keeping the fixed-width inspector beside the preview leaves the stage
-         unusable, so stack the inspector below a viewport-height preview. */
+         unusable, so stack the inspector below a large preview: give the stage
+         most of the height and let the inspector take the small remainder. */
       @media (max-width: 900px) {
         body {
           flex-direction: column;
         }
         #main {
-          flex: 0 0 46vh;
-          min-height: 210px;
+          flex: 0 0 60vh;
+          min-height: 280px;
           border-bottom: 1px solid #22303D;
         }
         #side {

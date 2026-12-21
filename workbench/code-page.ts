@@ -1244,8 +1244,10 @@ async function saveBlob(blob: Blob, name: string, type: string, extension: strin
   try {
     await saveBlobToHandle(blob, handle);
     return handle.name;
-  } catch (error) {
-    if (!(error instanceof SaveStalledError)) throw error;
+  } catch {
+    // Any failure from the picked handle (a stalled timeout, or an immediate
+    // DOMException from createWritable/write/close in embedded shells) must
+    // fall back to a download instead of surfacing as a save error.
     await discardPlaceholder(handle);
     downloadBlob(blob, name);
     return name;
@@ -1270,7 +1272,7 @@ async function uploadExport(blob: Blob, name: string): Promise<string | null> {
 
 type StreamSaveResult =
   | { kind: 'saved' }
-  | { kind: 'stalled'; chunks: Uint8Array[]; step: string };
+  | { kind: 'fallback'; chunks: Uint8Array[]; step: string };
 
 /**
  * Streams the encoder's output into the picked file handle. When the host's
@@ -1296,12 +1298,16 @@ async function saveStream(stream: ReadableStream<Uint8Array>, handle: PickedFile
     await withSaveTimeout(writable.close(), SAVE_WRITE_TIMEOUT_MS, 'close');
     return { kind: 'saved' };
   } catch (error) {
-    if (!(error instanceof SaveStalledError)) {
+    // The picked handle can fail in two ways: it stalls (some embedded shells
+    // resolve the picker but never settle the writable), or it throws a real
+    // DOMException such as "Failed to execute 'createWritable'". Both must fall
+    // back to the Studio-side save; only the user's own cancellation is fatal.
+    if (error instanceof DOMException && error.name === 'AbortError') {
       await reader.cancel().catch(() => {});
       if (writable) await abandonWritable(writable);
       throw error;
     }
-    // Drain what is left of the stream without touching the stalled writable.
+    // Drain what is left of the stream without touching the broken writable.
     try {
       for (;;) {
         const next = await reader.read();
@@ -1312,7 +1318,8 @@ async function saveStream(stream: ReadableStream<Uint8Array>, handle: PickedFile
       // Fall back with the chunks already in hand.
     }
     if (writable) await abandonWritable(writable);
-    return { kind: 'stalled', chunks, step: error.message };
+    const step = error instanceof Error ? error.message : String(error);
+    return { kind: 'fallback', chunks, step };
   }
 }
 
@@ -1519,8 +1526,8 @@ async function exportCurrent(): Promise<void> {
       if (saved.kind === 'saved') {
         setStatus('status.savedTo', { path: handle.name });
       } else {
-        // The host's file handle never settled. Drop the empty placeholder
-        // it created and deliver the finished bytes another way.
+        // The host's file handle stalled or threw. Drop the placeholder it
+        // may have created and deliver the finished bytes another way.
         await discardPlaceholder(handle);
         await deliverExport(new Blob(saved.chunks as BlobPart[], { type: 'video/mp4' }), fileName);
       }
