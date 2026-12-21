@@ -158,6 +158,7 @@ const en = {
   'cue.emptyText': '(empty caption)',
   'export.preparing': 'Preparing export…',
   'export.progress': 'Exporting {percent}%',
+  'export.saving': 'Saving…',
   'export.done': 'Export complete',
   'export.failed': 'Export failed',
   'export.idle': 'Export MP4',
@@ -253,6 +254,7 @@ const zh: Record<MessageKey, string> = {
   'cue.emptyText': '（空字幕）',
   'export.preparing': '准备导出…',
   'export.progress': '导出 {percent}%',
+  'export.saving': '正在保存…',
   'export.done': '导出完成',
   'export.failed': '导出失败',
   'export.idle': '导出 MP4',
@@ -326,11 +328,17 @@ interface WritableFile {
   abort?(): Promise<void>;
 }
 
+interface PickedFileHandle {
+  name: string;
+  createWritable(): Promise<WritableFile>;
+  remove?(): Promise<void>;
+}
+
 interface SaveFilePicker {
   (options: {
     suggestedName?: string;
     types?: Array<{ description?: string; accept: Record<string, string[]> }>;
-  }): Promise<{ name: string; createWritable(): Promise<WritableFile> }>;
+  }): Promise<PickedFileHandle>;
 }
 
 interface ReadyState {
@@ -399,7 +407,7 @@ let projectCount = 0;
 let emptyStudio = false;
 let pagehideBound = false;
 let exporting = false;
-type ExportPhase = 'idle' | 'preparing' | 'progress' | 'success' | 'error';
+type ExportPhase = 'idle' | 'preparing' | 'progress' | 'saving' | 'success' | 'error';
 let exportPhase: ExportPhase = 'idle';
 let exportProgress = 0;
 let annotationStore: AnnotationStore = { version: 1, items: [] };
@@ -1165,6 +1173,66 @@ function fileTypes(type: string, extension: string): Array<{ description: string
   return [{ description, accept: { [type]: [extension] } }];
 }
 
+/**
+ * A picked file handle whose writable stopped responding. Embedded Chromium
+ * shells (e.g. Electron-based preview panels) can resolve `showSaveFilePicker`
+ * yet never settle `createWritable`/`write`/`close`; without a deadline the
+ * export button would sit on "Exporting 100%" forever.
+ */
+class SaveStalledError extends Error {
+  constructor(step: string, ms: number) {
+    super(`Saving to the chosen file stalled at ${step} after ${Math.round(ms / 1000)}s`);
+    this.name = 'SaveStalledError';
+  }
+}
+
+const SAVE_OPEN_TIMEOUT_MS = 20_000;
+const SAVE_WRITE_TIMEOUT_MS = 30_000;
+
+function withSaveTimeout<T>(promise: Promise<T>, ms: number, step: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new SaveStalledError(step, ms)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+/** Asks a stalled writable to abort, without waiting on it forever. */
+async function abandonWritable(writable: WritableFile): Promise<void> {
+  const aborted = writable.abort?.();
+  if (!aborted) return;
+  await Promise.race([aborted.catch(() => {}), new Promise<void>((resolve) => setTimeout(resolve, 1000))]);
+}
+
+/** Deletes the placeholder a stalled picker left behind, best-effort and bounded. */
+async function discardPlaceholder(handle: PickedFileHandle): Promise<void> {
+  const removed = handle.remove?.();
+  if (!removed) return;
+  await Promise.race([removed.catch(() => {}), new Promise<void>((resolve) => setTimeout(resolve, 2000))]);
+}
+
+/** Writes `blob` into a picked file handle, failing fast when the host stalls. */
+async function saveBlobToHandle(blob: Blob, handle: PickedFileHandle): Promise<void> {
+  const writable = await withSaveTimeout(handle.createWritable(), SAVE_OPEN_TIMEOUT_MS, 'createWritable');
+  try {
+    // Write and close explicitly. Piping into FileSystemWritableFileStream can
+    // fail with an InvalidStateError when the target handle changes on disk.
+    await withSaveTimeout(writable.write(blob), SAVE_WRITE_TIMEOUT_MS, 'write');
+    await withSaveTimeout(writable.close(), SAVE_WRITE_TIMEOUT_MS, 'close');
+  } catch (error) {
+    await abandonWritable(writable);
+    throw error;
+  }
+}
+
 /** Writes `blob` and resolves to the name the bytes landed under. */
 async function saveBlob(blob: Blob, name: string, type: string, extension: string): Promise<string> {
   const picker = savePicker();
@@ -1173,34 +1241,94 @@ async function saveBlob(blob: Blob, name: string, type: string, extension: strin
     return name;
   }
   const handle = await picker({ suggestedName: name, types: fileTypes(type, extension) });
-  const writable = await handle.createWritable();
   try {
-    // Write and close explicitly. Piping into FileSystemWritableFileStream can
-    // fail with an InvalidStateError when the target handle changes on disk.
-    await writable.write(blob);
-    await writable.close();
+    await saveBlobToHandle(blob, handle);
+    return handle.name;
   } catch (error) {
-    await writable.abort?.().catch(() => {});
-    throw error;
+    if (!(error instanceof SaveStalledError)) throw error;
+    await discardPlaceholder(handle);
+    downloadBlob(blob, name);
+    return name;
   }
-  return handle.name;
 }
 
-async function saveStream(stream: ReadableStream<Uint8Array>, handle: { createWritable(): Promise<WritableFile> }): Promise<void> {
-  const writable = await handle.createWritable();
+/**
+ * Hands a finished MP4 to the Studio process, which writes it into the
+ * project's `.ticktoon/exports/`. Used when the browser's save handle stalls:
+ * a same-origin POST keeps working where the File System Access API does not.
+ */
+async function uploadExport(blob: Blob, name: string): Promise<string | null> {
+  const response = await fetch(`/export?name=${encodeURIComponent(name)}`, {
+    method: 'POST',
+    headers: { 'content-type': 'video/mp4' },
+    body: blob,
+  });
+  if (!response.ok) return null;
+  const body = (await response.json().catch(() => null)) as { ok?: boolean; path?: string } | null;
+  return body?.ok === true && typeof body.path === 'string' ? body.path : null;
+}
+
+type StreamSaveResult =
+  | { kind: 'saved' }
+  | { kind: 'stalled'; chunks: Uint8Array[]; step: string };
+
+/**
+ * Streams the encoder's output into the picked file handle. When the host's
+ * writable stalls (some embedded Chromium shells resolve the picker yet never
+ * settle `createWritable`/`write`/`close`), the bytes already read plus the
+ * rest of the stream are returned so the caller can fall back to another save
+ * channel instead of hanging on "Exporting 100%".
+ */
+async function saveStream(stream: ReadableStream<Uint8Array>, handle: PickedFileHandle): Promise<StreamSaveResult> {
+  const chunks: Uint8Array[] = [];
   const reader = stream.getReader();
+  let writable: WritableFile | null = null;
   try {
+    writable = await withSaveTimeout(handle.createWritable(), SAVE_OPEN_TIMEOUT_MS, 'createWritable');
     for (;;) {
       const next = await reader.read();
       if (next.done) break;
-      if (next.value) await writable.write(next.value);
+      if (next.value) {
+        chunks.push(next.value);
+        await withSaveTimeout(writable.write(next.value), SAVE_WRITE_TIMEOUT_MS, 'write');
+      }
     }
-    await writable.close();
+    await withSaveTimeout(writable.close(), SAVE_WRITE_TIMEOUT_MS, 'close');
+    return { kind: 'saved' };
   } catch (error) {
-    await reader.cancel().catch(() => {});
-    await writable.abort?.().catch(() => {});
-    throw error;
+    if (!(error instanceof SaveStalledError)) {
+      await reader.cancel().catch(() => {});
+      if (writable) await abandonWritable(writable);
+      throw error;
+    }
+    // Drain what is left of the stream without touching the stalled writable.
+    try {
+      for (;;) {
+        const next = await reader.read();
+        if (next.done) break;
+        if (next.value) chunks.push(next.value);
+      }
+    } catch {
+      // Fall back with the chunks already in hand.
+    }
+    if (writable) await abandonWritable(writable);
+    return { kind: 'stalled', chunks, step: error.message };
   }
+}
+
+/** Saves a finished export without a picked handle: the Studio writes it, else a download. */
+async function deliverExport(blob: Blob, fileName: string): Promise<void> {
+  let path: string | null = null;
+  try {
+    path = await uploadExport(blob, fileName);
+  } catch {
+    path = null;
+  }
+  if (path) {
+    setStatus('status.savedTo', { path });
+    return;
+  }
+  downloadBlob(blob, fileName);
 }
 
 /**
@@ -1319,6 +1447,9 @@ function renderExportLabel(): void {
     case 'progress':
       exportButton.textContent = t('export.progress', { percent: Math.round(exportProgress * 100) });
       break;
+    case 'saving':
+      exportButton.textContent = t('export.saving');
+      break;
     case 'success':
       exportButton.textContent = t('export.done');
       exportButton.dataset.state = 'success';
@@ -1342,7 +1473,7 @@ async function exportCurrent(): Promise<void> {
   // spend a whole encode on a file that never gets written.
   const fileName = exportFileName();
   const picker = savePicker();
-  let handle: { createWritable(): Promise<WritableFile> } | null = null;
+  let handle: PickedFileHandle | null = null;
   if (picker) {
     try {
       handle = await picker({ suggestedName: fileName, types: fileTypes('video/mp4', '.mp4') });
@@ -1380,9 +1511,19 @@ async function exportCurrent(): Promise<void> {
 
   try {
     // The name was fixed before the picker opened, so the handle and the
-    // fallback download agree.
+    // fallback agree.
+    exportPhase = 'saving';
+    renderExportLabel();
     if (handle) {
-      await saveStream(stream, handle);
+      const saved = await saveStream(stream, handle);
+      if (saved.kind === 'saved') {
+        setStatus('status.savedTo', { path: handle.name });
+      } else {
+        // The host's file handle never settled. Drop the empty placeholder
+        // it created and deliver the finished bytes another way.
+        await discardPlaceholder(handle);
+        await deliverExport(new Blob(saved.chunks as BlobPart[], { type: 'video/mp4' }), fileName);
+      }
     } else {
       const chunks: Uint8Array[] = [];
       const reader = stream.getReader();
@@ -1391,7 +1532,7 @@ async function exportCurrent(): Promise<void> {
         if (next.done) break;
         if (next.value) chunks.push(next.value);
       }
-      downloadBlob(new Blob(chunks as BlobPart[], { type: 'video/mp4' }), fileName);
+      await deliverExport(new Blob(chunks as BlobPart[], { type: 'video/mp4' }), fileName);
     }
     exportPhase = 'success';
     renderExportLabel();

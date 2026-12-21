@@ -14,7 +14,7 @@
  *   `POST /file` streams straight into a destination file.
  */
 import { createReadStream, createWriteStream } from 'node:fs';
-import { stat, writeFile } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import path from 'node:path';
 import {
@@ -496,6 +496,44 @@ export async function startFrameReceiver(options: HostServerOptions = {}): Promi
           }), 'application/json; charset=utf-8');
         } catch (error) {
           send(response, 400, JSON.stringify({
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          }), 'application/json; charset=utf-8');
+        }
+      })();
+      return;
+    }
+
+    if (request.method === 'POST' && url.pathname === '/export') {
+      // The Studio page's own export fallback: when the browser's save handle
+      // stalls, the finished MP4 is posted here and written into the project's
+      // `.ticktoon/exports/`. Only a Ticktoon-owned filename is accepted.
+      if (!projectRoot) {
+        send(response, 404, 'this session serves no project');
+        return;
+      }
+      const root = projectRoot;
+      const requested = url.searchParams.get('name') ?? '';
+      const safe = path.basename(requested).replace(/[\\/:*?"<>|]/g, '-').trim();
+      if (!safe || safe !== requested || !/\.mp4$/i.test(safe)) {
+        send(response, 400, 'invalid export name');
+        return;
+      }
+      const exportsDir = path.join(root, '.ticktoon', 'exports');
+      const target = path.join(exportsDir, safe);
+      void (async () => {
+        try {
+          await mkdir(exportsDir, { recursive: true });
+          const sink = createWriteStream(target);
+          await new Promise<void>((resolve, reject) => {
+            request.on('error', reject);
+            sink.on('error', reject);
+            sink.on('finish', () => resolve());
+            request.pipe(sink);
+          });
+          send(response, 200, JSON.stringify({ ok: true, path: target, bytes: sink.bytesWritten }), 'application/json; charset=utf-8');
+        } catch (error) {
+          send(response, 500, JSON.stringify({
             ok: false,
             error: error instanceof Error ? error.message : String(error),
           }), 'application/json; charset=utf-8');
