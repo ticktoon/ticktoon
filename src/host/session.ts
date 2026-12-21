@@ -106,7 +106,7 @@ export interface ExportVideoOptions {
   path?: string;
   /** Target video bitrate in bits per second. Alone it selects bitrate-oriented encoding. */
   bitrate?: number;
-  /** Video quantizer (lower = higher quality). Omitted defaults to 20; `null` forces bitrate-oriented encoding. */
+  /** Video quantizer (lower = higher quality). `null` is ignored; when bitrate is also omitted, the page defaults to 20. */
   quantizer?: number | null;
   onProgress?: (progress: number, phase: ExportPhase) => void;
   pollInterval?: number;
