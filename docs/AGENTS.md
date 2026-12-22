@@ -1,13 +1,13 @@
-# ticktoon 项目
+# Ticktoon 引擎参考手册
+
+这份文档是**引擎契约与协议参考**：`tick(frame)` 的硬规则、类型与 API、资源声明、编译约束、命令速查、工作台与圈注协议。它回答「引擎是什么、协议怎么用」。
 
 影片由 `film.ts` 和 `scenes/` 下的普通绘制函数组成，最终编译成一个 `tick(frame)`。
 没有独立 Scene 生命周期、场景时钟或组件树；文件音频和字幕 cues 统一放在 `timeline.json`。字幕是否逐字、横屏或竖屏、位置和视觉样式由素材能力与用户 brief 决定，不要设成固定限制。
 
-`starter/scenes/scene1.ts` 故意不提供配色、排版、装饰或动画默认值。根据用户的主题、素材和风格 brief 建立视觉，不要从示例项目照搬风格。
+这份手册在引擎里（`node_modules/ticktoon/docs/AGENTS.md`），随引擎版本更新，项目里不存副本。
 
-这份契约在引擎里（`node_modules/ticktoon/docs/AGENTS.md`），随引擎版本更新；项目里的 `README.md` 只是指向它的短说明，不用另找副本。
-
-## 命令与默认工作流
+## 命令速查
 
 | 目的 | 命令 |
 | --- | --- |
@@ -15,23 +15,13 @@
 | 只编译、不截图 | `npx ticktoon compile`（合成编译 + 资源检查；`--out film.js` 输出合成结果，供 CI 或上层应用接入） |
 | 刷新工作台 | `npx ticktoon reload`（改完代码后主动刷新；shot/render 也会重新编译） |
 | 全局联系表 | `npx ticktoon sheet --evenly 5 --columns 3` → 把片长等分 5 段、取每段中点，输出一张 jpg |
-| 细节截图 | `npx ticktoon shot 0.5 3 7.5` → `.ticktoon/shots/*.jpg`（只用于用户点名某个时间点或排查具体问题，不用于日常自检；JPEG q0.92，需要无损加 `--png`） |
-| 出片 | `npx ticktoon render`（仅用户明确要求导出 MP4 时；默认由用户在工作台点导出按钮）。不带 `--out` 时落到 `.ticktoon/exports/<项目名>-<时间戳>.mp4`；需要更高画质时加 `--quantizer 16`（0–51，越小越清晰，默认 20）或 `--bitrate 10M`（目标码率，二选一） |
+| 细节截图 | `npx ticktoon shot 0.5 3 7.5` → `.ticktoon/shots/*.jpg`（JPEG q0.92，需要无损加 `--png`） |
+| 出片 | `npx ticktoon render`。不带 `--out` 时落到 `.ticktoon/exports/<项目名>-<时间戳>.mp4`；需要更高画质时加 `--quantizer 16`（0–51，越小越清晰，默认 20）或 `--bitrate 10M`（目标码率，二选一） |
 | 生成旁白/字幕 | `npm run voice -- --write`（读 `narration.txt`） |
 | 读圈注 | `npx ticktoon feedback --json`；改完用 `feedback resolve <id>`，决定不改用 `dismiss <id>`，确认要删才用 `delete <id>` |
 | 打开工作台 | `npx ticktoon workbench`（本地弹窗）；agent/宿主面板用 `npx ticktoon workbench . --no-open`（不弹窗口，输出 URL） |
 | 刷新项目脚手架 | `npx ticktoon init`（幂等：只补缺失文件、刷新 `ticktoon.resources.d.ts` 和 `README.md`；`--force` 会连 `film.ts` 一起重置，已有作品时不要用） |
-| 关闭工作台 | `npx ticktoon close`（仅在用户明确要求或排障时） |
-
-### 视觉自检
-
-自检最多一张粗的 `sheet`：看完、判断要不要修、修完直接交付。读图很贵，不要为了确认画面反复读图。
-
-1. 写完或改完影片，运行 `npx ticktoon sheet --evenly 5 --columns 3`，用 Read 看整张图一次。要指定时间点就在同一次调用里传：`npx ticktoon sheet 0 2 4 6 8 --columns 3`。
-2. 有没有明显问题（文字溢出、黑帧、元素错位、字幕被裁、时间点对不上等）、要不要修、怎么修，都由你自己判断；没有规则清单。
-3. 修完不再出图复核，直接运行 `npx ticktoon reload`，按「工作台使用边界」把预览交给用户。
-4. 除这一次 `sheet` 外不要读图：不要用 `ViewImage` 或 Read 去看 `assets/` 里的原图、封面和素材，不要用 ffmpeg 等方式从 `out/*.mp4` 抽帧再读，不要逐张跑 `npx ticktoon shot`，也不要在自定义脚本里拼联系表来逐镜检查。用户明确说“不用 sheet / 直接渲染”时，渲染完直接交付，不再抽帧自检。
-5. 之后的修改由用户在工作台的文字反馈或圈注驱动，按「圈注反馈」流程处理；不要自己再开一轮自检。
+| 关闭工作台 | `npx ticktoon close` |
 
 ### 命令运行环境
 
@@ -63,16 +53,6 @@
 | `dir` | 当前显示的项目；空 Studio 未选项目时为空串 |
 | `pid` | Studio 进程号；排查故障、确认是否还活着时用 |
 | `headless` | `false` 是用户手动开的有窗口 Studio；`true` 是 agent 起的无头工作台 |
-
-交付方式与 `headless` 无关：**始终只把 `url` 文本返回用户，由用户自己点开或粘到浏览器**。不要打开宿主预览面板或侧边栏，也不要替用户新开浏览器窗口——用户手上可能已经有同地址的标签页，代开就会出现两块视图。`headless=true` 只说明页面在私有的一次性无头 Chrome 里，用户手里的旧标签页可能已经失效，交付时顺带说一句“用这个新地址”。只有用户明确说“在面板里打开”时才打开面板。
-
-### 工作台使用边界
-
-- 默认交付 Studio 预览而不是直接出 MP4：完成上面的一次 `sheet` 自检后按工作台规则把预览交给用户，由用户在工作台查看、圈注并自行点击导出按钮导出。只有用户明确要求导出 MP4 时，才运行 `npx ticktoon render`；默认产物在 `.ticktoon/exports/`，用户指定了文件名才加 `--out`。
-- 提供预览或圈注前，先运行 `npx ticktoon workbench --status`；若 `url` 显示的不是当前项目，用 `npx ticktoon workbench .` 原地切换。`active=false` 时用宿主托管的后台任务运行 `npx ticktoon workbench . --no-open`（绑定固定端口 3473、占用顺延），把打印的 URL 文本交给用户，不代开面板；不要把存活寄托在 `--detach` 上。
-- 地址以 `--status` 或命令输出为准；工作台用固定端口 3473，重启后通常不变（被占用会顺延）。
-- **导出后不要执行 `npx ticktoon close`，也不要主动停止后台工作台**；只有用户明确要求关闭或排查故障时才关闭。
-- 服务停止后，页面上的导出、圈注等操作会提示断开，应重启工作台并把新地址交给用户。
 
 ## 项目结构与素材位置
 
