@@ -119,7 +119,7 @@ api.model('assets/city.glb');      // managed GLB component
 - **Preview is replaced by the workbench.** `npx ticktoon workbench` is the review surface.
 - **Project assets belong under `assets/`.** Local `src` values must be `assets/...`; absolute remote URLs remain supported.
 - **The old ticktoon-skill preview/lab workflow is retired.** Any future authoring layer should be a thin package on top of the engine and workbench.
-- **Requires Node 22+ and Chrome.**
+- **Requires Node 18.18+ and Chrome.**
 
 ## Known limitations
 

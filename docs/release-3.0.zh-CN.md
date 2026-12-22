@@ -119,7 +119,7 @@ api.model('assets/city.glb');      // 一行式受管 GLB
 - **preview 被工作台取代。** 审片入口是 `npx ticktoon workbench`。
 - **项目资源必须在 `assets/` 下。** 本地 `src` 必须写成 `assets/...`；绝对远程 URL 仍可用。
 - **旧 ticktoon-skill 的 preview/lab 工作流已退役。** 未来若要重做，应是依赖引擎和工作台的轻量层。
-- **需要 Node 22+ 和 Chrome。**
+- **需要 Node 18.18+ 和 Chrome。**
 
 ## 已知限制
 
